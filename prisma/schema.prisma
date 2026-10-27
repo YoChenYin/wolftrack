@@ -335,6 +335,28 @@ model TwMonthlyRevenue {
 /// 隨時間自然累積。模型名稱沿用TwQuarterlyEps（沒有跟著改名成更廣義的名字）是因為EPS是
 /// 最早、最核心的欄位，毛利率等比率是後來擴充進來的相關資料，不想為了改名承擔額外的
 /// migration/程式碼異動風險。
+/// 2026-10-27：韓股槓桿水位（總經頁），一個交易日一列。資料來源都是data.go.kr金融委員會Open API
+/// （需要 DATA_GO_KR_SERVICE_KEY）：信用融資餘額來自「金融投資協會綜合統計」getGrantingOfCreditBalanceInfo，
+/// 指數與上市市值來自「指數行情」getStockMarketIndex。金額一律換算成韓元存。
+model KrMarketDaily {
+  id        BigInt   @id @default(autoincrement())
+  tradeDate DateTime @unique @map("trade_date") @db.Date
+
+  /// 신용거래융자（融資買進）餘額，韓元；null=這天還沒抓到
+  marginKospi  BigInt? @map("margin_kospi")
+  marginKosdaq BigInt? @map("margin_kosdaq")
+
+  kospiClose      Decimal? @map("kospi_close") @db.Decimal(12, 2)
+  kosdaqClose     Decimal? @map("kosdaq_close") @db.Decimal(12, 2)
+  /// 上市市值（韓元）
+  kospiMarketCap  BigInt?  @map("kospi_market_cap")
+  kosdaqMarketCap BigInt?  @map("kosdaq_market_cap")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("kr_market_daily")
+}
+
 model TwQuarterlyEps {
   id      BigInt @id @default(autoincrement())
   stockId Int    @map("stock_id")

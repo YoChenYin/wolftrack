@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cronAuth";
 import { syncGlobalMacroSeries } from "@/lib/marketData/globalMacroSeries";
+import { syncKrLeverage } from "@/lib/marketData/syncKrLeverage";
 
 /**
  * 排程觸發：Decision Lab 全球市場+波動度參考序列同步（FRED，SPX/NASDAQ/DOW/BTC/WTI/DXY/US10Y/US2Y/VIX）。
@@ -18,6 +19,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const results = await syncGlobalMacroSeries();
+    // 2026-10-27：韓股槓桿水位（data.go.kr）。沒有金鑰會回傳skipped，不算失敗
+    try {
+      const kr = await syncKrLeverage();
+      results.push({ ticker: "KR_LEVERAGE", written: kr.written, ...(kr.skipped ? { skipped: kr.skipped } : {}) });
+    } catch (err) {
+      results.push({ ticker: "KR_LEVERAGE", written: 0, error: (err as Error).message });
+    }
     const failed = results.filter((r) => r.error);
     console.log(
       `[cron/global-macro-sync] done: ${results.length - failed.length}/${results.length} ok${failed.length > 0 ? `, failed: ${failed.map((f) => f.ticker).join(",")}` : ""}`

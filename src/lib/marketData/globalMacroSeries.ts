@@ -29,6 +29,8 @@ export interface GlobalMacroSyncResult {
   ticker: string;
   written: number;
   error?: string;
+  /** 沒有跑的原因（例如缺少API金鑰），不算失敗 */
+  skipped?: string;
 }
 
 /**
