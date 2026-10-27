@@ -270,3 +270,50 @@ export async function fetchFinMindStockInfo(): Promise<FinMindStockInfo[]> {
     type: row.type,
   }));
 }
+
+interface FinMindFinancialStatementRow {
+  date: string;
+  stock_id: string;
+  type: string;
+  value: number;
+  origin_name: string;
+}
+
+export interface FinMindQuarterlyFinancials {
+  /** 季底日期，YYYY-MM-DD（例如2025-09-30）——不是公布日，公布日要自己用法定期限推算 */
+  quarterEnd: string;
+  /** 單季基本每股盈餘（元），不是累計 */
+  eps: number | null;
+  /** 單季營收（元） */
+  revenue: number | null;
+  grossProfit: number | null;
+  operatingIncome: number | null;
+}
+
+/**
+ * 2026-10-27：綜合損益表（單季），給財報×股價相關性研究用（scripts/research-earnings-price.ts）。
+ * tw_quarterly_eps 只有OpenAPI當期快照、沒有歷史，這個資料集可以一次拿到2016年至今每一季。
+ * FinMind每個科目是一列（type=EPS/Revenue/...），這裡依季底日期攤平成一列。
+ */
+export async function fetchFinMindQuarterlyFinancials(ticker: string, startDate: string): Promise<FinMindQuarterlyFinancials[]> {
+  const url = `${FINMIND_BASE_URL}?dataset=TaiwanStockFinancialStatements&data_id=${encodeURIComponent(ticker)}&start_date=${startDate}`;
+  const res = await fetchWithRetry(url);
+  if (!res.ok) {
+    throw new Error(`[finmind] TaiwanStockFinancialStatements HTTP ${res.status} for ${ticker}`);
+  }
+  const body = (await res.json()) as FinMindResponse<FinMindFinancialStatementRow>;
+  if (body.status !== 200) {
+    throw new Error(`[finmind] TaiwanStockFinancialStatements error for ${ticker}: ${body.msg}`);
+  }
+
+  const byQuarter = new Map<string, FinMindQuarterlyFinancials>();
+  for (const row of body.data) {
+    const q = byQuarter.get(row.date) ?? { quarterEnd: row.date, eps: null, revenue: null, grossProfit: null, operatingIncome: null };
+    if (row.type === "EPS") q.eps = row.value;
+    else if (row.type === "Revenue") q.revenue = row.value;
+    else if (row.type === "GrossProfit") q.grossProfit = row.value;
+    else if (row.type === "OperatingIncome") q.operatingIncome = row.value;
+    byQuarter.set(row.date, q);
+  }
+  return [...byQuarter.values()].sort((a, b) => a.quarterEnd.localeCompare(b.quarterEnd));
+}
