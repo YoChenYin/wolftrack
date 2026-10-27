@@ -49,3 +49,6 @@ next-env.d.ts
 # python (scripts/youtube-transcribe.py)
 __pycache__/
 *.pyc
+
+# research script caches (scripts/research-earnings-price.ts)
+/.cache/
