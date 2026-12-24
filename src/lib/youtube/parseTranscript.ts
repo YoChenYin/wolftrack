@@ -97,6 +97,11 @@ export async function parseTranscript(transcript: string): Promise<TranscriptAna
     messages: [{ role: "user", content: `逐字稿內容：\n\n${transcript}` }],
   });
 
+  // 2026-12-24：輸出被max_tokens截斷時strict模式也保證不了格式（實測Haiku少了mentions欄位），
+  // 直接當失敗，不要把半截結果寫進DB
+  if (message.stop_reason === "max_tokens") {
+    throw new Error("[parseTranscript] output truncated at max_tokens");
+  }
   const toolUse = message.content.find((block) => block.type === "tool_use");
   if (!toolUse || toolUse.type !== "tool_use") {
     throw new Error("[parseTranscript] Claude did not return a tool_use block");

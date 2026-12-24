@@ -117,7 +117,7 @@ export async function parseInstitutionalReport(articleText: string): Promise<Ins
 
   const message = await client.messages.create({
     model: process.env.LLM_PARSE_MODEL || DEFAULT_MODEL,
-    max_tokens: 2048,
+    max_tokens: 4096,
     system: SYSTEM_PROMPT,
     tool_choice: { type: "tool", name: TOOL_NAME },
     tools: strictTools([
@@ -192,6 +192,11 @@ export async function parseInstitutionalReport(articleText: string): Promise<Ins
     messages: [{ role: "user", content: `產業報告文章內容：\n\n${articleText}` }],
   });
 
+  // 2026-12-24：輸出被max_tokens截斷時strict模式也保證不了格式（實測Haiku少了mentions欄位），
+  // 直接當失敗，不要把半截結果寫進DB
+  if (message.stop_reason === "max_tokens") {
+    throw new Error("[parseInstitutionalReport] output truncated at max_tokens");
+  }
   const toolUse = message.content.find((block) => block.type === "tool_use");
   if (!toolUse || toolUse.type !== "tool_use") {
     throw new Error("[parseInstitutionalReport] Claude did not return a tool_use block");
