@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cronAuth";
 import { prisma } from "@/lib/prisma";
 import { runYoutubeParseAndResolve } from "@/lib/youtube/runYoutubeParseAndResolve";
+import { parseCutoffDate } from "@/lib/parseRecency";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -26,6 +27,7 @@ export async function POST(request: NextRequest) {
     where: {
       transcript: { not: null },
       processedAt: null,
+      publishedAt: { gte: parseCutoffDate() },
       OR: [{ parseFailedAt: null }, { parseAttempts: { lt: MAX_ATTEMPTS } }],
     },
     orderBy: { publishedAt: "asc" },

@@ -4,6 +4,7 @@ import { fetchFinMindStockInfo } from "./finmindClient";
 import { fetchEarningsConferenceList, downloadMopsPdf } from "./mopsClient";
 import { extractPdfText } from "./extractPdfText";
 import { parseEarningsCall } from "./parseEarningsCall";
+import { parseCutoffDate } from "@/lib/parseRecency";
 
 /**
  * 2026-07-25：龍頭股法說會基本面訊號批次處理，2026-08-16擴大到「龍頭+二軍」，
@@ -151,7 +152,7 @@ export interface ParseFilingsResult {
 /** 從DB找還沒解析（signal為null）的紀錄，額度內下載PDF+LLM解析、補上摘要 */
 export async function parsePendingFilings(budget: number): Promise<ParseFilingsResult> {
   const pending = await prisma.earningsCallAnalysis.findMany({
-    where: { signal: null },
+    where: { signal: null, conferenceDate: { gte: parseCutoffDate() } },
     orderBy: { conferenceDate: "desc" },
     take: budget,
     include: { stock: { select: { ticker: true } } },

@@ -4,6 +4,7 @@ import { resolveStockMention } from "@/lib/youtube/resolveStockMention";
 import { backfillSingleTwStock } from "./backfillSingleTwStock";
 import { ESUNSEC_CATEGORIES, fetchCategoryArticles, fetchArticleFullText } from "./esunsecClient";
 import { parseInstitutionalReport, type InstitutionalReportMentionRaw } from "./parseInstitutionalReport";
+import { parseCutoffDate } from "@/lib/parseRecency";
 
 /**
  * 法人報告批次處理，跟runEarningsCallAnalysis.ts同一套「發現/解析拆分」設計：先把
@@ -103,7 +104,7 @@ async function resolveMentions(articleId: number, mentions: InstitutionalReportM
 
 async function parsePendingArticles(budget: number): Promise<{ processed: number; errors: number; errorMessages: string[] }> {
   const pending = await prisma.institutionalReportArticle.findMany({
-    where: { signal: null },
+    where: { signal: null, publishDate: { gte: parseCutoffDate() } },
     orderBy: { publishDate: "desc" },
     take: budget,
   });
