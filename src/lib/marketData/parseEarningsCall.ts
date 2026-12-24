@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { strictTools } from "@/lib/llmStrictSchema";
 
 /**
  * 龍頭股法說會簡報PDF擷取文字後的LLM解析，跟 youtube/parseTranscript.ts 同樣用forced
@@ -6,7 +7,8 @@ import Anthropic from "@anthropic-ai/sdk";
  * 2026-08-19新增四個質化投資論點維度（護城河/市占率/客戶/催化劑，給個股頁「總覽」用）——
  * 不是每份簡報都會談到全部四項，用null（不是空字串）明確表示「沒提到」，不強迫LLM硬湊。
  */
-const MODEL = "claude-sonnet-5";
+// 2026-12-24：可用環境變數LLM_PARSE_MODEL換模型（例如claude-haiku-5-5），沒設就用預設
+const DEFAULT_MODEL = "claude-sonnet-5";
 
 export interface EarningsCallAnalysis {
   profitGrowthSummary: string;
@@ -58,11 +60,11 @@ export async function parseEarningsCall(pdfText: string): Promise<EarningsCallAn
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const message = await client.messages.create({
-    model: MODEL,
+    model: process.env.LLM_PARSE_MODEL || DEFAULT_MODEL,
     max_tokens: 2048,
     system: SYSTEM_PROMPT,
     tool_choice: { type: "tool", name: TOOL_NAME },
-    tools: [
+    tools: strictTools([
       {
         name: TOOL_NAME,
         description: "記錄從法說會簡報分析出的獲利成長/展望/風險重點、整體基本面訊號，以及質化投資論點",
@@ -90,7 +92,7 @@ export async function parseEarningsCall(pdfText: string): Promise<EarningsCallAn
           ],
         },
       },
-    ],
+    ]),
     messages: [{ role: "user", content: `法說會簡報內容：\n\n${pdfText}` }],
   });
 

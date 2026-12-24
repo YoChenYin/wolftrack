@@ -1,11 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { strictTools } from "@/lib/llmStrictSchema";
 
 /**
  * 這個專案第一次引入 LLM API（之前完全沒有 anthropic/openai 依賴）。用 forced tool-use
  * 換取穩定的結構化輸出，而不是要求模型自己輸出JSON再手動parse——量少（每天最多3-4支
  * 影片），不需要在意成本，準確度（尤其中文財經術語/公司名判讀）比省token更重要。
  */
-const MODEL = "claude-sonnet-5";
+// 2026-12-24：可用環境變數LLM_PARSE_MODEL換模型（例如claude-haiku-5-5），沒設就用預設
+const DEFAULT_MODEL = "claude-sonnet-5";
 
 export interface TranscriptMention {
   rawNameOrTicker: string;
@@ -37,17 +39,23 @@ keySignals欄位額外列出3-5條逐字稿裡明確提到、值得注意的具�
 
 如果逐字稿有提到具體的進場理由（例如「季報優於預期」「法人開始加碼」「剛突破頸線」）就填entryReason，
 如果有提到出場條件/停損停利點（例如「跌破月線」「本益比超過20倍該獲利了結」「到目標價OO元」）就填
-exitCondition。這兩個欄位只記錄逐字稿明確講出來的內容，沒有提到就填null，不要自己推論或硬湊一個。`;
+exitCondition。這兩個欄位只記錄逐字稿明確講出來的內容，沒有提到就填null，不要自己推論或硬湊一個。
+
+mentions每一筆只能是「一檔」個股：
+- 同一句話提到多家公司（例如「摩根大通、高盛、美銀」）要拆成多筆，不要合併成一筆
+- rawNameOrTicker只放公司名稱或代號本身，不要加括號註解或說明（例如逐字稿聽寫錯字也直接寫正確的公司名）
+- 指數、族群、類股統稱（例如費半、科技七雄、小型股、羅素2000、記憶體族群、台塑四寶）不是個股，不要列入mentions，
+  需要的話寫進summary或keySignals`;
 
 export async function parseTranscript(transcript: string): Promise<TranscriptAnalysis> {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const message = await client.messages.create({
-    model: MODEL,
+    model: process.env.LLM_PARSE_MODEL || DEFAULT_MODEL,
     max_tokens: 4096,
     system: SYSTEM_PROMPT,
     tool_choice: { type: "tool", name: TOOL_NAME },
-    tools: [
+    tools: strictTools([
       {
         name: TOOL_NAME,
         description: "記錄從逐字稿分析出的整體市場看法與個股提及清單",
@@ -65,7 +73,7 @@ export async function parseTranscript(transcript: string): Promise<TranscriptAna
               items: {
                 type: "object",
                 properties: {
-                  rawNameOrTicker: { type: "string", description: "逐字稿裡提到的個股名稱或代號，原文照抄" },
+                  rawNameOrTicker: { type: "string", description: "單一一檔個股的公司名稱或代號，不加註解；多檔要拆成多筆" },
                   market: { type: "string", enum: ["TW", "US", "unknown"] },
                   sentiment: { type: "string", enum: ["bullish", "bearish", "neutral"] },
                   reasoningExcerpt: { type: "string", description: "支持這個判斷的逐字稿原文摘錄或改寫" },
@@ -85,7 +93,7 @@ export async function parseTranscript(transcript: string): Promise<TranscriptAna
           required: ["summary", "keySignals", "mentions"],
         },
       },
-    ],
+    ]),
     messages: [{ role: "user", content: `逐字稿內容：\n\n${transcript}` }],
   });
 

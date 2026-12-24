@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { strictTools } from "@/lib/llmStrictSchema";
 
 /**
  * 玉山證券產業報告文章（純文字，見esunsecClient.ts）的LLM解析，跟
@@ -17,7 +18,8 @@ import Anthropic from "@anthropic-ai/sdk";
  * 階段就已經從esunsec的文章列表API拿到了，是可靠的原始metadata，讓LLM從內文重新猜一次
  * 只會多一個「LLM猜的跟discovery階段記錄的對不上」的風險，沒有任何好處。
  */
-const MODEL = "claude-sonnet-5";
+// 2026-12-24：可用環境變數LLM_PARSE_MODEL換模型（例如claude-haiku-5-5），沒設就用預設
+const DEFAULT_MODEL = "claude-sonnet-5";
 
 export type MentionSentiment = "bullish" | "bearish" | "neutral";
 export type SupplyChainLayer = "upstream" | "midstream" | "downstream" | "support";
@@ -114,11 +116,11 @@ export async function parseInstitutionalReport(articleText: string): Promise<Ins
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const message = await client.messages.create({
-    model: MODEL,
+    model: process.env.LLM_PARSE_MODEL || DEFAULT_MODEL,
     max_tokens: 2048,
     system: SYSTEM_PROMPT,
     tool_choice: { type: "tool", name: TOOL_NAME },
-    tools: [
+    tools: strictTools([
       {
         name: TOOL_NAME,
         description: "記錄從產業報告文章分析出的主題/摘要/訊號/關鍵數據/牛熊論述與提及個股清單",
@@ -130,7 +132,7 @@ export async function parseInstitutionalReport(articleText: string): Promise<Ins
             signal: { type: "string", enum: ["positive", "neutral", "negative"] },
             keyMetrics: {
               type: "array",
-              maxItems: 5,
+              description: "最多5筆，挑文章裡最關鍵的數據",
               items: {
                 type: "object",
                 properties: {
@@ -169,9 +171,12 @@ export async function parseInstitutionalReport(articleText: string): Promise<Ins
                   rawNameOrTicker: { type: "string", description: "文章提到的個股名稱或代號，原文照抄" },
                   market: { type: "string", enum: ["TW", "US", "unknown"] },
                   sentiment: { type: "string", enum: ["bullish", "bearish", "neutral"] },
+                  // strict模式不接受type陣列+含null的enum，改用anyOf表達「四選一或null」
                   chainLayer: {
-                    type: ["string", "null"],
-                    enum: ["upstream", "midstream", "downstream", "support", null],
+                    anyOf: [
+                      { type: "string", enum: ["upstream", "midstream", "downstream", "support"] },
+                      { type: "null" },
+                    ],
                     description: "供應鏈位置，文章沒有明確講清楚就是null",
                   },
                   role: { type: ["string", "null"], description: "這檔股票在這個趨勢裡的角色，10字以內，沒有具體講就是null" },
@@ -183,7 +188,7 @@ export async function parseInstitutionalReport(articleText: string): Promise<Ins
           required: ["industryTheme", "summary", "signal", "keyMetrics", "bullCase", "bearCase", "tags", "mentions"],
         },
       },
-    ],
+    ]),
     messages: [{ role: "user", content: `產業報告文章內容：\n\n${articleText}` }],
   });
 
