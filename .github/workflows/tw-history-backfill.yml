@@ -17,10 +17,11 @@ name: TW 10-year history backfill
 # 就會讓整個step、進而整個5小時排程直接中止——即使程式本身每支股票都有try/catch、
 # 不會真的因為單一標的資料異常而整批失敗。改成量測HTTP狀態碼、失敗時記錄+sleep+
 # 重試，只有連續失敗夠多輪（代表真的掛了，不是暫時性問題）才提早結束。
+#
+# 2026-11-27：拿掉每日排程，只留手動觸發。tw_history_backfill_status裡910檔×3種資料在2026-08-17
+# 就全部is_fully_backfilled=true，之後每天5小時都是空跑；DB改用Neon免費版（運算時數有上限）後，
+# 這5小時會讓DB完全無法休眠（約37 CU-hours/月）。新上市股票要補歷史時再手動Run workflow。
 on:
-  schedule:
-    # 每天台北時間 02:00（跟youtube-transcribe的01:00錯開，避免同時佔用runner分鐘數）
-    - cron: "0 18 * * *"
   workflow_dispatch: {}
 
 jobs:

@@ -20,6 +20,7 @@ const MAX_ATTEMPTS_PER_DAY = 3;
 const globalForScheduler = globalThis as unknown as {
   twDailySchedulerStarted?: boolean;
   twDailyAttempts?: Map<string, number>;
+  twDailyDoneDate?: string;
 };
 
 function taipeiNow(): { date: string; hour: number; weekday: number } {
@@ -32,12 +33,20 @@ async function tick(): Promise<void> {
   if (now.weekday === 0 || now.weekday === 6 || now.hour < START_HOUR_TAIPEI) return;
   if (isTwDailyPipelineRunning()) return;
 
+  // 2026-11-26：今天已經確認更新完就不再查DB。正式站DB改用Neon免費版（運算時數有上限、閒置5分鐘
+  // 自動休眠），原本更新完之後每10分鐘還是查一次DB，會讓Neon整晚17:00-24:00一直被叫醒
+  if (globalForScheduler.twDailyDoneDate === now.date) return;
+
   const attempts = globalForScheduler.twDailyAttempts!;
   if ((attempts.get(now.date) ?? 0) >= MAX_ATTEMPTS_PER_DAY) return;
 
   const state = await getTwDailyPipelineState();
   // 最新交易日不是今天：國定假日，或TWSE還沒公布今天的資料，下一輪再看
-  if (state.latestTradeDate !== now.date || state.alreadyDone) return;
+  if (state.latestTradeDate !== now.date) return;
+  if (state.alreadyDone) {
+    globalForScheduler.twDailyDoneDate = now.date;
+    return;
+  }
 
   attempts.set(now.date, (attempts.get(now.date) ?? 0) + 1);
   await runTwDailyPipeline("in-app-scheduler");

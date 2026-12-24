@@ -10,6 +10,8 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // prisma migrate要用advisory lock，不能走Neon的pooler（PgBouncer transaction mode），
+    // 有設DIRECT_DATABASE_URL（Neon的直連網址，host沒有-pooler）就用它；本機開發沒設就用DATABASE_URL
+    url: process.env["DIRECT_DATABASE_URL"] ?? process.env["DATABASE_URL"],
   },
 });
