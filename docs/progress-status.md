@@ -3,7 +3,7 @@
 > 這份文件記錄目前已完成的項目、已知限制、以及下一階段待辦，每次階段性完成後更新。
 > 對應規格文件：`trend-core-core-features-spec.md`、`trend-core-implementation-logic.md`（美股版）、`wolftrack-tw-spec.md`（台股版）。
 
-最後更新：2026-12-29（基金經理人視角評估與優化路線圖「三之一」；2.40 選股表大盤環境／流動性／自訂篩選；2.41 每日監控中心＋PWA推播）
+最後更新：2026-12-29（基金經理人視角評估與優化路線圖「三之一」；2.40 選股表大盤環境／流動性／自訂篩選；2.41 每日監控中心＋PWA推播；2.42 AI每日簡報＋權限＋總資金）
 
 ---
 
@@ -834,6 +834,25 @@ GitHub 排程的台股 17:00 更新實測會晚 5~8 小時開始，價格整晚�
 - **驗證**：本機用 headless Chrome 走真實按鈕訂閱，訂閱寫入 DB（FCM endpoint），測試推播被 FCM 接受；發送失敗計數、同日不重送、沒有新事件不送也都測過。iOS 實機尚未測。
 
 **上線前要做（需要部署平台權限）**：在 Railway 設定 `VAPID_PUBLIC_KEY`、`VAPID_PRIVATE_KEY`、`VAPID_SUBJECT`（`npx web-push generate-vapid-keys` 產生；subject 用 `mailto:` 或網站網址），沒設定時推播區塊顯示「尚未設定」、其他功能正常。migration 會在 `npm start` 的 `prisma migrate deploy` 自動套用。**金鑰產生後不要換**，換了所有既有訂閱都會失效。
+
+### 2.42 AI 每日簡報、權限角色、總資金（2026-12-29）
+
+**動機**：使用者決定路線圖 6~9 項往後延，優先解決「每天花很少時間知道平台抓到什麼重點、要注意什麼、持股怎麼調整」。
+
+**設計：程式算事實 → 模型寫短文 → 程式核對**（不是讓 agent 自己查資料，理由：數字可追溯、成本固定、法遵用語可控）：
+- `src/lib/brief/collectFacts.ts`：全市場事實（大盤環境＋是否今天改變、台美指數均線、韓股融資水位、題材資金流向三桶、各訊號分類的數量／今日新進／目前環境下的歷史表現、今日新多方訊號中流動性 ≥ 0.5 億的前 8 檔）＋個人事實（持倉報酬、比重、移動停利距離、出場規則狀態、法人成本距離、今日訊號、營收、觀察清單重點、今日事件、出場規則說明）。全部四捨五入好。
+- `src/lib/brief/portfolio.ts`：部位計算（純函式）。單一持股 > 20%、單一族群 > 40% 視為比重偏高（一般主動型基金常見的風控上限，不是回測值）。每檔算出 `allowedActions`（hold／exit_rule／watch_risk／reduce_weight），模型只能從裡面挑，挑錯會被程式改回。
+- `src/lib/brief/generateBrief.ts`：`claude-opus-5-5`（環境變數 `BRIEF_MODEL` 可換），effort medium，structured outputs 鎖定 JSON 格式（Opus 5.5 不支援強制 tool_choice，所以不沿用專案其他 LLM 解析的 forced tool 寫法），開 server-side fallback（模型拒答時同一次呼叫改用 `claude-opus-4-8`）。
+- `src/lib/brief/verifyNumbers.ts`：輸出裡每個數字都要在 facts 找得到（允許四捨五入、0~10 整數放行）；找不到就把上一版接回對話要求重寫一次，還是不行標 `unverified`，頁面顯示警告、推播改用一般事件摘要。**限制**：是防「憑空捏造的數字」的安全網，不是完整保證——算錯但剛好等於 facts 裡另一個數字的情況抓不到。
+- 存在新表 `daily_briefs`（每人每交易日一份，含 facts 方便回查），日更流程在異動報告之後、推播之前產生（`twDailyPipeline.ts`），有權限的人推播內容換成簡報標題＋高優先提醒。「我的追蹤」頁最上方顯示簡報、最近 10 份可切換，有「重新產生今日簡報」按鈕。
+
+**權限**：`users.role`（member／admin，跟付費等級 tier 分開）。功能開放規則集中在 `src/lib/auth/permissions.ts`，AI 簡報目前只開給 admin；之後開放給付費會員只改那裡。設定角色：`DATABASE_URL="<production>" npx tsx scripts/set-user-role.ts <email> admin`（或在 Neon SQL editor 執行 `update users set role='admin' where email='...'`）。
+
+**總資金**：`users.total_capital`，「我的追蹤」的持倉區塊可填，顯示持股市值／持股比例／現金比例／族群比重（超過 40% 標紅）。
+
+**成本估計**：Opus 5.5 定價 $4／$20 每百萬 token。正式站事實約數千～一萬多 token，輸出含思考約數千 token，一份約 0.1 美元上下，需要重寫時加倍；一個人一個月（約 21 個交易日）約 2~4 美元。用 `BRIEF_MODEL=claude-sonnet-5-5` 約可再降一半。
+
+**驗證**：本機（沒有 API key）測過事實收集、沒 key 時存成 failed、數字核對、權限（member 看不到簡報）、頁面版面（用手寫的本機假簡報渲染，測完已刪除）。**真實模型輸出尚未在本機跑過**，要在正式站按「產生今日簡報」第一次驗證。migration：`20261229140000_add_roles_capital_daily_briefs`。
 
 ---
 
