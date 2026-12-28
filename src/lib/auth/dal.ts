@@ -16,6 +16,6 @@ export const getCurrentUser = cache(async () => {
 
   return prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, name: true, tier: true, createdAt: true },
+    select: { id: true, email: true, name: true, tier: true, role: true, totalCapital: true, createdAt: true },
   });
 });

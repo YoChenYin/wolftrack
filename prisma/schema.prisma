@@ -1072,6 +1072,14 @@ enum MembershipTier {
   pro
 }
 
+/// 2026-12-29：權限角色，跟MembershipTier（付費等級）分開——tier是「買了什麼」，role是
+/// 「平台管理權限」。功能開放規則集中在src/lib/auth/permissions.ts，例如AI每日簡報目前只開給admin，
+/// 之後要開放給pro會員只改那裡。
+enum UserRole {
+  member
+  admin
+}
+
 /// 2026-08-21 帳號系統第一階段：登入/註冊 + 觀察選股。密碼用bcrypt雜湊存passwordHash，
 /// session是jose簽發的JWT存在httpOnly cookie（見src/lib/auth/session.ts），沒有另外存
 /// session表——之後要做「登出所有裝置」等進階功能才需要換成資料庫session。
@@ -1081,6 +1089,10 @@ model User {
   passwordHash String         @map("password_hash")
   name         String?
   tier         MembershipTier @default(free)
+  role         UserRole       @default(member)
+  /// 2026-12-29：使用者自己填的總資金（元），AI每日簡報用來算持股比重、現金比例、產業集中度；
+  /// 沒填就不做部位層級的提醒
+  totalCapital Decimal?       @map("total_capital") @db.Decimal(16, 0)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1088,6 +1100,7 @@ model User {
   watchlistItems UserWatchlistItem[]
   tradeLogEntries TradeLogEntry[]
   pushSubscriptions PushSubscription[]
+  dailyBriefs       DailyBrief[]
 
   @@map("users")
 }
@@ -1131,6 +1144,33 @@ model PushSubscription {
 
   @@index([userId])
   @@map("push_subscriptions")
+}
+
+/// 2026-12-29：AI每日簡報（見src/lib/brief/）。每人每個交易日一份，存模型輸出（content）跟餵給
+/// 模型的事實（facts），之後可以回頭查「簡報說的數字是從哪來的」。status：
+/// - ok：通過數字核對
+/// - unverified：重試後仍有數字對不上facts（issues列出），頁面會標警告，推播改用一般摘要
+/// - failed：呼叫模型失敗（issues記錯誤訊息）
+model DailyBrief {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  briefDate DateTime @map("brief_date") @db.Date
+
+  status  String
+  content Json?
+  facts   Json
+  issues  Json?
+
+  model        String
+  inputTokens  Int?   @map("input_tokens")
+  outputTokens Int?   @map("output_tokens")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, briefDate])
+  @@map("daily_briefs")
 }
 
 /// MA5/10/20排列狀態，見backtestScenario.ts的classifyMaArrangement()
