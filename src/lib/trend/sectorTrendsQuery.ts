@@ -1,7 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import type { TrendStatus, Market } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
-import { findIndustryThemeByName, getAllThemedTickers, UNCATEGORIZED_THEME_CODE } from "@/lib/valuation/groupConfig";
+import {
+  findIndustryThemeByName,
+  findIndustryThemesForTicker,
+  getAllThemedTickers,
+  UNCATEGORIZED_THEME_CODE,
+} from "@/lib/valuation/groupConfig";
+import { calculateValuationPercentile } from "@/lib/valuation/calculateValuationPercentile";
 import { sma } from "@/lib/trend/indicators";
 import { calculateSupportResistance } from "@/lib/trend/tw/supportResistance";
 import { calculateInstitutionalCostBasis } from "@/lib/trend/tw/institutionalCostBasis";
@@ -60,6 +66,9 @@ export const DEFAULT_LIMIT = 30;
 export const MAX_LIMIT = 50;
 /** 籌碼領先是觀察名單性質，給比主要三欄更寬的預設筆數 */
 export const CHIP_LEADING_LIMIT = 20;
+/** 2026-12-29：台股選股表改成「伺服器回傳整個分類、前端自己篩選排序」（見TrendTable的篩選列），
+ * 每個分類最多回傳這麼多檔，避免極端日子單一分類上百檔時查詢量失控。前端預設只顯示前30檔。 */
+export const TW_MAX_PER_STATUS = 200;
 
 /** 選股表上的營收動能標記（見revenueMomentum.ts），只放UI需要的欄位 */
 export interface RevenueMomentumBadge {
@@ -160,6 +169,16 @@ export interface SectorTrendItem {
   bottomPatternStage: "nearBreakout" | "confirmed" | null;
   bottomPatternDescription: string | null;
   bottomPatternTargetPrice: number | null;
+  /** 2026-12-29：近20個交易日平均成交值（收盤×成交股數），單位百萬元——基金看的是「這檔股票
+   * 吃得下多少部位」，成交值太低的訊號再好也買不進去。資料不足5天是null */
+  avgTurnover20dMillions: number | null;
+  /** 最新一筆本益比（TWSE BWIBBU / FinMind），虧損或沒資料是null */
+  pe: number | null;
+  /** 在同族群裡的PE百分位（0＝最便宜、100＝最貴），族群＝group_config第一個收錄它的題材，
+   * 沒被任何題材收錄就用TWSE官方產業別。族群內有效PE不到3檔時是null（百分位沒意義） */
+  pePeerPercentile: number | null;
+  /** 拿來比較的族群名稱，UI tooltip顯示「在XX族群裡排第幾」用 */
+  pePeerGroup: string | null;
 }
 
 export interface SectorTrendsGrouped {
@@ -203,7 +222,7 @@ type SignalRow = {
 
 const SPARKLINE_POINTS = 20;
 
-interface VolatilityStats {
+export interface VolatilityStats {
   todayChangePct: number | null;
   todayChangeAmount: number | null;
   volatilitySinceSignal: number | null;
@@ -223,6 +242,7 @@ interface VolatilityStats {
   foreignCostBasis: number | null;
   trustCostBasis: number | null;
   revenueMomentum: RevenueMomentumBadge | null;
+  avgTurnover20dMillions: number | null;
 }
 
 const BOLLINGER_TREND_LABEL_ZH: Record<BollingerTrend, string> = {
@@ -264,7 +284,7 @@ function classifyBollinger(bars: OhlcvBar[]): {
   return { signal: result.signal, trend: result.trend, score: result.score, detail };
 }
 
-function toItem(row: SignalRow, stats?: VolatilityStats): SectorTrendItem {
+function toItem(row: SignalRow, stats?: VolatilityStats, peerPe?: PeerPe): SectorTrendItem {
   const coreScore = Number(row.coreScore);
   const priceAtSignal = row.priceAtSignal !== null ? Number(row.priceAtSignal) : null;
   const priceNow = Number(row.closePrice);
@@ -323,7 +343,96 @@ function toItem(row: SignalRow, stats?: VolatilityStats): SectorTrendItem {
     bottomPatternStage: row.bottomPatternStage,
     bottomPatternDescription: row.bottomPatternDescription,
     bottomPatternTargetPrice: row.bottomPatternTargetPrice !== null ? Number(row.bottomPatternTargetPrice) : null,
+    avgTurnover20dMillions: stats?.avgTurnover20dMillions ?? null,
+    pe: peerPe?.pe ?? null,
+    pePeerPercentile: peerPe?.percentile ?? null,
+    pePeerGroup: peerPe?.group ?? null,
   };
+}
+
+/** 成交值取最近幾個交易日平均 */
+const TURNOVER_WINDOW = 20;
+const MIN_TURNOVER_DAYS = 5;
+/** 族群內有效PE少於這個數就不算百分位——2檔互比的「百分位」只是誰比較貴，沒有統計意義 */
+const MIN_PEER_PE_COUNT = 3;
+
+interface PeerPe {
+  pe: number | null;
+  percentile: number | null;
+  group: string | null;
+}
+
+/**
+ * 2026-12-29：選股表的「族群內PE百分位」。原本PE百分位只在個股頁／選了板塊時才看得到
+ * （computeGroupValuation，一次一個族群），選股表要對每一檔都算，所以這裡一次撈全部台股
+ * 最新PE，在記憶體裡分組排名，不逐族群打查詢。
+ */
+async function computePeerPe(stockIds: number[]): Promise<Map<number, PeerPe>> {
+  const result = new Map<number, PeerPe>();
+  if (stockIds.length === 0) return result;
+
+  const [universe, latestFundamentals] = await Promise.all([
+    prisma.stock.findMany({
+      where: { market: "TW", isActive: true, ticker: { not: "TAIEX" }, NOT: { industry: { contains: "ETF" } } },
+      select: { id: true, ticker: true, sector: { select: { sectorNameZh: true, sectorName: true } } },
+    }),
+    prisma.twStockFundamentals.findMany({
+      where: { stock: { market: "TW" } },
+      orderBy: [{ stockId: "asc" }, { tradeDate: "desc" }],
+      distinct: ["stockId"],
+      select: { stockId: true, pe: true },
+    }),
+  ]);
+
+  const peById = new Map<number, number>();
+  for (const f of latestFundamentals) {
+    const pe = f.pe !== null ? Number(f.pe) : null;
+    if (pe !== null && pe > 0) peById.set(f.stockId, pe);
+  }
+  const idByTicker = new Map(universe.map((s) => [s.ticker, s.id]));
+  const sectorMembers = new Map<string, number[]>();
+  for (const s of universe) {
+    const name = s.sector.sectorNameZh ?? s.sector.sectorName;
+    const list = sectorMembers.get(name) ?? [];
+    list.push(s.id);
+    sectorMembers.set(name, list);
+  }
+  const stockById = new Map(universe.map((s) => [s.id, s]));
+
+  // 同一個族群只排名一次
+  const rankCache = new Map<string, Map<number, number | null>>();
+  function rankWithin(group: string, memberIds: number[]): Map<number, number | null> {
+    const cached = rankCache.get(group);
+    if (cached) return cached;
+    const members = memberIds.map((id) => ({ ticker: String(id), pe: peById.get(id) ?? null, pb: null }));
+    const validCount = members.filter((m) => m.pe !== null).length;
+    const ranks = new Map<number, number | null>();
+    if (validCount >= MIN_PEER_PE_COUNT) {
+      for (const r of calculateValuationPercentile(members)) ranks.set(Number(r.ticker), r.pePercentile);
+    }
+    rankCache.set(group, ranks);
+    return ranks;
+  }
+
+  for (const stockId of new Set(stockIds)) {
+    const stock = stockById.get(stockId);
+    if (!stock) continue;
+    const theme = findIndustryThemesForTicker(stock.ticker)[0];
+    let group: string;
+    let memberIds: number[];
+    if (theme) {
+      group = theme.theme_name;
+      memberIds = [...new Set([...theme.members, ...theme.leader])]
+        .map((t) => idByTicker.get(t))
+        .filter((id): id is number => id !== undefined);
+    } else {
+      group = stock.sector.sectorNameZh ?? stock.sector.sectorName;
+      memberIds = sectorMembers.get(group) ?? [];
+    }
+    const percentile = rankWithin(group, memberIds).get(stockId) ?? null;
+    result.set(stockId, { pe: peById.get(stockId) ?? null, percentile, group });
+  }
+  return result;
 }
 
 /** 抓寬鬆一點的歷史窗口，涵蓋大多數reversalPointDate的情況（沒有訊號日的就用能查到的全部） */
@@ -346,7 +455,9 @@ const MAX_INSTITUTIONAL_DATA_GAP_DAYS = 5;
  * 布林通道的資料源，等於用有缺口的資料算「逐日報酬率」，缺口那幾天會被誤算成單日暴漲暴跌。
  * 改查 tw_daily_price，那張表才是每個交易日都會有一筆的連續OHLCV歷史。
  */
-async function computeVolatilityStats(rows: SignalRow[]): Promise<Map<number, VolatilityStats>> {
+export async function computeVolatilityStats(
+  rows: Pick<SignalRow, "stockId" | "reversalPointDate">[]
+): Promise<Map<number, VolatilityStats>> {
   if (rows.length === 0) return new Map();
 
   const stockIds = [...new Set(rows.map((r) => r.stockId))];
@@ -514,6 +625,12 @@ async function computeVolatilityStats(rows: SignalRow[]): Promise<Map<number, Vo
     // 連續成立的交易日數——跟classifyChipFlow.ts內部算「合買/合賣第幾天」是同一個概念
     const signalStreakTradingDays = reversalDate ? sinceSignalSeries.length : null;
 
+    const turnoverWindow = series.slice(-TURNOVER_WINDOW);
+    const avgTurnover20dMillions =
+      turnoverWindow.length >= MIN_TURNOVER_DAYS
+        ? Math.round((turnoverWindow.reduce((sum, s) => sum + s.close * s.volume, 0) / turnoverWindow.length / 1_000_000) * 10) / 10
+        : null;
+
     // 2026-08-19新增：支撐/壓力（見supportResistance.ts）純粹用收盤價序列，不需要額外join
     const supportResistance = calculateSupportResistance(closes);
 
@@ -556,6 +673,7 @@ async function computeVolatilityStats(rows: SignalRow[]): Promise<Map<number, Vo
       foreignCostBasis,
       trustCostBasis,
       revenueMomentum: revenueMomentumByStock.get(stockId) ?? null,
+      avgTurnover20dMillions,
     });
   }
   return result;
@@ -713,21 +831,25 @@ export async function fetchSectorTrendsGrouped(options: {
       groups.bottomPattern.push(row);
     }
   }
+  // 台股：整個分類都回傳（上限TW_MAX_PER_STATUS），讓前端可以用成交值/營收/估值自己篩選排序——
+  // 先切30檔再篩選的話，篩掉的只會是「分數前30名裡」的股票，分數排第31名以後但符合條件的會永遠看不到
+  const perStatusCap = market === "TW" ? TW_MAX_PER_STATUS : limit;
   for (const status of marketStatuses) {
     groups[status].sort((a, b) => Number(b.coreScore) - Number(a.coreScore));
-    groups[status] = groups[status].slice(0, limit);
+    groups[status] = groups[status].slice(0, perStatusCap);
   }
   chipLeadingRows.sort((a, b) => Number(b.chipScore) - Number(a.chipScore));
   const slicedChipLeading = chipLeadingRows.slice(0, CHIP_LEADING_LIMIT);
 
-  const statsByStockId = await computeVolatilityStats([
-    ...marketStatuses.flatMap((status) => groups[status]),
-    ...slicedChipLeading,
+  const displayedRows = [...marketStatuses.flatMap((status) => groups[status]), ...slicedChipLeading];
+  const [statsByStockId, peerPeByStockId] = await Promise.all([
+    computeVolatilityStats(displayedRows),
+    market === "TW" ? computePeerPe(displayedRows.map((r) => r.stockId)) : Promise.resolve(new Map<number, PeerPe>()),
   ]);
 
   const populatedGroups = { ...emptyGroups };
   for (const status of marketStatuses) {
-    populatedGroups[status] = groups[status].map((r) => toItem(r, statsByStockId.get(r.stockId)));
+    populatedGroups[status] = groups[status].map((r) => toItem(r, statsByStockId.get(r.stockId), peerPeByStockId.get(r.stockId)));
   }
 
   return {
@@ -736,7 +858,7 @@ export async function fetchSectorTrendsGrouped(options: {
     sector: sectorCode ?? "all",
     theme: themeCode ?? "all",
     groups: populatedGroups,
-    chipLeading: slicedChipLeading.map((r) => toItem(r, statsByStockId.get(r.stockId))),
+    chipLeading: slicedChipLeading.map((r) => toItem(r, statsByStockId.get(r.stockId), peerPeByStockId.get(r.stockId))),
   };
 }
 
@@ -773,7 +895,10 @@ export async function fetchSectorTrendsForMode(options: {
     .sort((a, b) => Number(b.coreScore) - Number(a.coreScore))
     .slice(0, limit);
 
-  const statsByStockId = await computeVolatilityStats(rows);
+  const [statsByStockId, peerPeByStockId] = await Promise.all([
+    computeVolatilityStats(rows),
+    market === "TW" ? computePeerPe(rows.map((r) => r.stockId)) : Promise.resolve(new Map<number, PeerPe>()),
+  ]);
 
   return {
     asOfDate: asOfDate.toISOString().slice(0, 10),
@@ -781,6 +906,6 @@ export async function fetchSectorTrendsForMode(options: {
     sector: sectorCode ?? "all",
     theme: themeCode ?? "all",
     mode: options.mode,
-    items: rows.map((r) => toItem(r, statsByStockId.get(r.stockId))),
+    items: rows.map((r) => toItem(r, statsByStockId.get(r.stockId), peerPeByStockId.get(r.stockId))),
   };
 }

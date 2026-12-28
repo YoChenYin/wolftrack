@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { Scale } from "lucide-react";
 import { TrendColumn } from "./TrendColumn";
 import { TrendTable } from "./TrendTable";
@@ -12,6 +12,10 @@ import { SectionHeader } from "./ui/SectionHeader";
 import type { SectorTrendsGrouped, TacticalStatus } from "@/lib/trend/sectorTrendsQuery";
 import type { GroupValuationResult } from "@/lib/valuation/computeGroupValuation";
 import type { BadgeStats } from "@/lib/trend/tw/backtestSummary";
+import type { MarketRegime, RegimeBacktestStats } from "@/lib/trend/tw/marketRegime";
+import { MarketRegimeBanner } from "./tw/MarketRegimeBanner";
+import { ScreenerControls } from "./tw/ScreenerControls";
+import { applyScreenerFilters, DEFAULT_SCREENER_FILTERS, type ScreenerFilters } from "@/lib/trend/screenerFilters";
 import type { Market } from "@/generated/prisma/enums";
 
 /** 台股五段式依多空分組，給下面的tab切換用。刻意定義在這個client component裡而不是
@@ -20,6 +24,51 @@ import type { Market } from "@/generated/prisma/enums";
  * 2026-08-17第一次這樣做時本機就直接500（"chunking context does not support external modules"）。 */
 const TW_LONG_STATUSES: TacticalStatus[] = ["trustTurnBuy", "combinedBuy", "buyDip", "bottomPattern"];
 const TW_SHORT_STATUSES: TacticalStatus[] = ["trustTurnSell", "combinedSell"];
+
+/** 篩選後預設顯示幾檔，其餘按「顯示全部」展開——跟原本伺服器端切30檔的行為一致 */
+const DEFAULT_DISPLAY_COUNT = 30;
+const FILTERS_STORAGE_KEY = "wolftrack.tw.screenerFilters.v1";
+const FILTERS_CHANGE_EVENT = "wolftrack:screener-filters";
+
+/**
+ * 篩選條件存在localStorage（下次打開還在）。用useSyncExternalStore讀：server render跟hydration
+ * 都用預設值（getServerSnapshot），掛載後才換成存的值，不會hydration mismatch。localStorage
+ * 寫不進去（無痕模式等）時退回記憶體變數，當下照樣能用。
+ */
+let memoryFilters: string | null = null;
+function readStoredFilters(): string | null {
+  try {
+    return window.localStorage.getItem(FILTERS_STORAGE_KEY) ?? memoryFilters;
+  } catch {
+    return memoryFilters;
+  }
+}
+function writeStoredFilters(next: ScreenerFilters) {
+  const raw = JSON.stringify(next);
+  memoryFilters = raw;
+  try {
+    window.localStorage.setItem(FILTERS_STORAGE_KEY, raw);
+  } catch {
+    // 寫不進去就只留在記憶體
+  }
+  window.dispatchEvent(new Event(FILTERS_CHANGE_EVENT));
+}
+function subscribeFilters(callback: () => void) {
+  window.addEventListener(FILTERS_CHANGE_EVENT, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(FILTERS_CHANGE_EVENT, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+function parseFilters(raw: string | null): ScreenerFilters {
+  if (!raw) return DEFAULT_SCREENER_FILTERS;
+  try {
+    return { ...DEFAULT_SCREENER_FILTERS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_SCREENER_FILTERS;
+  }
+}
 
 export interface SectorOption {
   sectorCode: string;
@@ -39,6 +88,8 @@ export function SectorTrendsBoard({
   themes,
   initialData,
   backtestStats,
+  regime,
+  regimeStats,
 }: {
   market: Market;
   sectors: SectorOption[];
@@ -47,6 +98,9 @@ export function SectorTrendsBoard({
   /** 2026-08-21新增：戰術訊號回測結果（見backtestSummary.ts），key是分類名稱，跟sector/theme
    * 篩選無關的靜態資料，只在首次載入查一次，不用像data那樣切換篩選時重查 */
   backtestStats?: Record<string, BadgeStats>;
+  /** 2026-12-29：大盤環境（加權指數 vs 200日線）與各訊號分多空頭的回測，TW限定 */
+  regime?: MarketRegime | null;
+  regimeStats?: Partial<Record<TacticalStatus, RegimeBacktestStats>>;
 }) {
   const [selectedSector, setSelectedSector] = useState<string>(initialData.sector);
   const [selectedTheme, setSelectedTheme] = useState<string>(initialData.theme);
@@ -63,9 +117,34 @@ export function SectorTrendsBoard({
   const [twSide, setTwSide] = useState<"long" | "short">("long");
   const [selectedCategory, setSelectedCategory] = useState<TacticalStatus>(TW_LONG_STATUSES[0]);
 
+  const storedFilters = useSyncExternalStore(subscribeFilters, readStoredFilters, () => null);
+  const filters = useMemo(() => parseFilters(storedFilters), [storedFilters]);
+  const [showAll, setShowAll] = useState(false);
+
+  function handleFiltersChange(next: ScreenerFilters) {
+    writeStoredFilters(next);
+    setShowAll(false);
+  }
+
+  const filteredByStatus = useMemo(() => {
+    const out: Partial<Record<TacticalStatus, ReturnType<typeof applyScreenerFilters>>> = {};
+    for (const status of [...TW_LONG_STATUSES, ...TW_SHORT_STATUSES]) {
+      out[status] = applyScreenerFilters(data.groups[status] ?? [], filters);
+    }
+    return out;
+  }, [data, filters]);
+  const currentFiltered = filteredByStatus[selectedCategory] ?? [];
+  const visibleItems = showAll ? currentFiltered : currentFiltered.slice(0, DEFAULT_DISPLAY_COUNT);
+
   function handleSelectSide(side: "long" | "short") {
     setTwSide(side);
     setSelectedCategory(side === "long" ? TW_LONG_STATUSES[0] : TW_SHORT_STATUSES[0]);
+    setShowAll(false);
+  }
+
+  function handleSelectCategory(status: TacticalStatus) {
+    setSelectedCategory(status);
+    setShowAll(false);
   }
 
   // 選了非「全部」的板塊時秀出該族群的 PE/PB 估值比較（只有 TW 的板塊對應 group_config.json
@@ -169,6 +248,13 @@ export function SectorTrendsBoard({
 
         {market === "TW" ? (
           <>
+            <MarketRegimeBanner regime={regime ?? null} />
+            <ScreenerControls
+              filters={filters}
+              onChange={handleFiltersChange}
+              shownCount={currentFiltered.length}
+              totalCount={data.groups[selectedCategory]?.length ?? 0}
+            />
             <div className="flex gap-2">
               <FilterPill label="多方" active={twSide === "long"} onClick={() => handleSelectSide("long")} />
               <FilterPill label="空方" active={twSide === "short"} onClick={() => handleSelectSide("short")} />
@@ -176,14 +262,31 @@ export function SectorTrendsBoard({
             <CategoryTabs
               statuses={twSide === "long" ? TW_LONG_STATUSES : TW_SHORT_STATUSES}
               selected={selectedCategory}
-              onSelect={setSelectedCategory}
+              onSelect={handleSelectCategory}
+              counts={Object.fromEntries(Object.entries(filteredByStatus).map(([k, v]) => [k, v?.length ?? 0]))}
             />
             <TrendTable
               status={selectedCategory}
-              items={data.groups[selectedCategory]}
+              items={visibleItems}
               loading={isPending}
               backtestStats={backtestStats?.[selectedCategory]}
+              regimeBull={regime ? regime.bull : null}
+              regimeStats={regimeStats?.[selectedCategory]}
+              emptyHint={
+                (data.groups[selectedCategory]?.length ?? 0) > 0 && currentFiltered.length === 0
+                  ? `這個分類有 ${data.groups[selectedCategory].length} 檔，但都不符合目前的篩選條件`
+                  : undefined
+              }
             />
+            {currentFiltered.length > visibleItems.length && (
+              <button
+                type="button"
+                onClick={() => setShowAll(true)}
+                className="self-center rounded-full px-4 py-1.5 text-xs font-medium text-zinc-500 ring-1 ring-zinc-200 transition-colors hover:text-zinc-800 dark:text-zinc-400 dark:ring-white/10 dark:hover:text-zinc-100"
+              >
+                顯示全部 {currentFiltered.length} 檔
+              </button>
+            )}
           </>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -203,10 +306,13 @@ function CategoryTabs({
   statuses,
   selected,
   onSelect,
+  counts,
 }: {
   statuses: TacticalStatus[];
   selected: TacticalStatus;
   onSelect: (status: TacticalStatus) => void;
+  /** 套用篩選條件後每個分類剩幾檔 */
+  counts?: Record<string, number>;
 }) {
   return (
     <div className="flex gap-4 overflow-x-auto border-b border-zinc-200 dark:border-white/10">
@@ -224,6 +330,9 @@ function CategoryTabs({
             }`}
           >
             {TACTICAL_STATUS_META[status].title}
+            {counts && (
+              <span className="ml-1 font-[family:var(--font-tw-mono)] text-[11px] tabular-nums opacity-60">{counts[status] ?? 0}</span>
+            )}
           </button>
         );
       })}

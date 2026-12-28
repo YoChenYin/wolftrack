@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { fetchSectorTrendsGrouped } from "@/lib/trend/sectorTrendsQuery";
 import { getBacktestBadgeStats } from "@/lib/trend/tw/backtestSummary";
+import { getCurrentMarketRegime, getRegimeBacktestStats } from "@/lib/trend/tw/marketRegime";
 import { SectorTrendsBoard } from "@/components/SectorTrendsBoard";
 import { TwSectionNav } from "@/components/tw/TwSectionNav";
 import {
@@ -50,7 +51,14 @@ export default async function HomeTw({ searchParams }: { searchParams: Promise<{
   // 2026-08-21新增：戰術訊號回測結果（見backtestSummary.ts），拿真實勝率/超額報酬取代原本
   // 靜態的「效果未驗證」badge——跟sector/theme篩選無關，只查一次當靜態prop往下傳，不用像
   // initialData那樣每次切換篩選都重新查
-  const backtestStats = Object.fromEntries(await getBacktestBadgeStats());
+  // 2026-12-29：大盤環境＋各訊號分多空頭的回測（見marketRegime.ts），跟backtestStats一樣
+  // 跟篩選無關，只查一次
+  const [badgeStats, regime, regimeStats] = await Promise.all([
+    getBacktestBadgeStats(),
+    getCurrentMarketRegime(),
+    getRegimeBacktestStats(),
+  ]);
+  const backtestStats = Object.fromEntries(badgeStats);
 
   return (
     <div
@@ -89,7 +97,15 @@ export default async function HomeTw({ searchParams }: { searchParams: Promise<{
         </header>
 
         <div className="tw-reveal" style={{ animationDelay: "80ms" }}>
-          <SectorTrendsBoard market="TW" sectors={themeOptions} themes={[]} initialData={initialData} backtestStats={backtestStats} />
+          <SectorTrendsBoard
+            market="TW"
+            sectors={themeOptions}
+            themes={[]}
+            initialData={initialData}
+            backtestStats={backtestStats}
+            regime={regime}
+            regimeStats={regimeStats}
+          />
         </div>
 
         {/* 2026-08-16：「網紅視角」/「網紅視角總覽」先從首頁隱藏（使用者要求）。元件跟

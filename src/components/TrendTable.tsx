@@ -9,9 +9,13 @@ import {
   Globe,
   Landmark,
   Waves,
+  Droplets,
+  Scale,
 } from "lucide-react";
 import type { RevenueMomentumBadge, SectorTrendItem, TacticalStatus } from "@/lib/trend/sectorTrendsQuery";
 import type { BadgeStats } from "@/lib/trend/tw/backtestSummary";
+import type { RegimeBacktestStats, RegimeSideStats } from "@/lib/trend/tw/marketRegime";
+import { trustCostDistancePct } from "@/lib/trend/screenerFilters";
 import { TACTICAL_STATUS_META } from "@/lib/trend/tacticalStatusMeta";
 import { getBollingerBadgeMeta } from "@/lib/trend/bollingerBadgeMeta";
 import { stripCompanySuffix } from "@/lib/formatCompanyName";
@@ -236,6 +240,92 @@ function UnprovenBadge() {
   );
 }
 
+
+/** 20日均成交值：百萬元換成「億／萬」比較好讀 */
+function formatTurnover(millions: number | null): string {
+  if (millions === null) return "—";
+  if (millions >= 100) return `${(millions / 100).toFixed(millions >= 1000 ? 0 : 1)}億`;
+  return `${Math.round(millions * 100).toLocaleString()}萬`;
+}
+
+/** 成交值太低時用灰色提醒：1千萬以下對基金部位幾乎買不進去 */
+function TurnoverCell({ millions }: { millions: number | null }) {
+  const thin = millions !== null && millions < 10;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 tabular-nums ${thin ? "text-zinc-300 dark:text-zinc-600" : "text-zinc-600 dark:text-zinc-300"}`}
+      title={thin ? "20日均成交值不到1千萬，流動性偏低" : "近20個交易日平均成交值"}
+    >
+      {thin && <Droplets className="h-3 w-3" strokeWidth={2.25} />}
+      {formatTurnover(millions)}
+    </span>
+  );
+}
+
+function TrustCostDistanceCell({ item }: { item: SectorTrendItem }) {
+  const d = trustCostDistancePct(item);
+  if (d === null) return <span className="text-zinc-300 dark:text-zinc-600">—</span>;
+  return (
+    <span className={`tabular-nums ${changeColorClass(d)}`} title={`收盤價 ${item.priceNow.toFixed(2)} vs 投信近60日成本 ${item.trustCostBasis?.toFixed(2)}`}>
+      {d > 0 ? "+" : ""}
+      {d.toFixed(1)}%
+    </span>
+  );
+}
+
+/** PE與族群內百分位：越低越便宜，前25%用紅色標出（台股慣例紅＝正面） */
+function PeerPeCell({ item }: { item: SectorTrendItem }) {
+  if (item.pe === null) return <span className="text-zinc-300 dark:text-zinc-600">—</span>;
+  const pct = item.pePeerPercentile;
+  const cheap = pct !== null && pct <= 25;
+  return (
+    <div
+      className="flex flex-col items-end text-xs tabular-nums"
+      title={pct !== null ? `本益比 ${item.pe.toFixed(1)}，在「${item.pePeerGroup}」族群排第 ${Math.round(pct)} 百分位（0＝最便宜）` : `本益比 ${item.pe.toFixed(1)}（族群有效PE不足3檔，不排名）`}
+    >
+      <span className="text-zinc-600 dark:text-zinc-300">{item.pe.toFixed(1)}</span>
+      <span className={cheap ? "font-semibold text-red-600 dark:text-red-400" : "text-zinc-400 dark:text-zinc-500"}>
+        {pct !== null ? `P${Math.round(pct)}` : "—"}
+      </span>
+    </div>
+  );
+}
+
+function regimeSideText(side: RegimeSideStats | null, isSellSide: boolean): string {
+  if (!side || side.avgReturnPct === null) return "沒有樣本";
+  const hit = isSellSide ? side.underperformRatePct : side.winRatePct;
+  const hitLabel = isSellSide ? "跑輸大盤" : "勝率";
+  return `平均${side.avgReturnPct >= 0 ? "+" : ""}${side.avgReturnPct.toFixed(1)}%・${hit?.toFixed(0) ?? "—"}%${hitLabel}・超額${
+    side.excessReturnPct !== null ? `${side.excessReturnPct >= 0 ? "+" : ""}${side.excessReturnPct.toFixed(1)}%` : "—"
+  }（N=${side.sampleSize.toLocaleString()}${side.reliable ? "" : "，樣本不足"}）`;
+}
+
+/**
+ * 2026-12-29：訊號在多頭／空頭時各自的20日表現。目前環境那一側放前面、加粗，另一側淡化——
+ * 使用者要看的是「現在這種環境下這個訊號歷史上怎麼樣」，不是被多頭樣本灌水的全期平均。
+ */
+function RegimeStatsLine({ stats, bull, status }: { stats: RegimeBacktestStats; bull: boolean | null; status: TacticalStatus }) {
+  const isSellSide = SELL_SIDE_CATEGORIES.has(status);
+  const sides: { key: "bull" | "bear"; label: string; side: RegimeSideStats | null }[] = [
+    { key: "bull", label: "多頭時", side: stats.bull },
+    { key: "bear", label: "空頭時", side: stats.bear },
+  ];
+  if (bull === false) sides.reverse();
+  return (
+    <div className="mt-1.5 flex flex-col gap-0.5 text-[11px] leading-relaxed sm:flex-row sm:flex-wrap sm:gap-x-4">
+      {sides.map(({ key, label, side }) => {
+        const current = bull !== null && (key === "bull") === bull;
+        return (
+          <span key={key} className={current ? "font-medium text-zinc-700 dark:text-zinc-200" : "text-zinc-400 dark:text-zinc-500"}>
+            {current && <span className="mr-1 rounded bg-amber-100 px-1 py-px text-[10px] text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">目前</span>}
+            {label}20日：{regimeSideText(side, isSellSide)}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 /** 空方分類的「有效」定義跟多方相反——賣訊號後續跑輸大盤才是訊號本身有抓到東西，
  * 不是「報酬變成正的」才算過關 */
 const SELL_SIDE_CATEGORIES = new Set(["trustTurnSell", "combinedSell"]);
@@ -285,11 +375,19 @@ export function TrendTable({
   items,
   loading,
   backtestStats,
+  regimeBull = null,
+  regimeStats,
+  emptyHint,
 }: {
   status: TacticalStatus;
   items: SectorTrendItem[];
   loading?: boolean;
   backtestStats?: BadgeStats;
+  /** 目前大盤是否在200日線上，null＝不知道（資料不足） */
+  regimeBull?: boolean | null;
+  regimeStats?: RegimeBacktestStats;
+  /** 篩選後沒有股票時，說明是被篩選條件擋掉的，不是分類本身沒股票 */
+  emptyHint?: string;
 }) {
   const meta = TACTICAL_STATUS_META[status];
 
@@ -310,22 +408,27 @@ export function TrendTable({
             meta.unproven && <UnprovenBadge />
           )}
         </div>
+        {regimeStats && <RegimeStatsLine stats={regimeStats} bull={regimeBull} status={status} />}
       </div>
 
       {loading ? (
         <div className="px-4 py-8 text-center text-sm text-zinc-400 dark:text-zinc-500">載入中…</div>
       ) : items.length === 0 ? (
-        <div className="px-4 py-8 text-center text-sm text-zinc-400 dark:text-zinc-500">目前沒有符合條件的股票</div>
+        <div className="px-4 py-8 text-center text-sm text-zinc-400 dark:text-zinc-500">{emptyHint ?? "目前沒有符合條件的股票"}</div>
       ) : (
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-100 text-left text-[11px] font-medium text-zinc-400 dark:border-white/10 dark:text-zinc-500">
+                <tr className="whitespace-nowrap border-b border-zinc-100 text-left text-[11px] font-medium text-zinc-400 dark:border-white/10 dark:text-zinc-500">
                   <th className="sticky left-0 z-10 bg-white px-4 py-2 font-medium dark:bg-zinc-900">股票</th>
                   <th className="px-3 py-2 text-left font-medium">產業</th>
                   <th className="px-3 py-2 text-right font-medium">收盤價</th>
                   <th className="px-3 py-2 text-right font-medium">今日漲跌</th>
+                  <th className="px-3 py-2 text-right font-medium">
+                    日均成交值
+                    <InfoTooltip align="right">近20個交易日平均成交值（收盤×成交股數）。不到1千萬會變灰，對基金部位幾乎買不進去。</InfoTooltip>
+                  </th>
                   <th className="px-3 py-2 text-right font-medium">買賣超張數(整體)</th>
                   <th className="px-3 py-2 text-right font-medium">買賣超(百萬,整體)</th>
                   <th className="px-3 py-2 text-right font-medium">投信買賣超</th>
@@ -348,6 +451,15 @@ export function TrendTable({
                       <Globe className="mr-1 inline h-3 w-3" strokeWidth={2.25} />外資／
                       <Landmark className="mr-1 inline h-3 w-3" strokeWidth={2.25} />投信，近60個交易日持續買超部位的加權平均成本價。
                     </InfoTooltip>
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium">
+                    距投信成本
+                    <InfoTooltip align="right">收盤價相對投信近60日買超成本的距離，正＝在成本之上。貼近成本代表跟投信站在差不多的價位。</InfoTooltip>
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium">
+                    <Scale className="mr-1 inline h-3 w-3" strokeWidth={2.25} />
+                    PE／族群
+                    <InfoTooltip align="right">上：本益比；下：在同族群（group_config第一個收錄它的題材，沒有則用產業別）的PE百分位，P0＝最便宜、P100＝最貴，前25%標紅。</InfoTooltip>
                   </th>
                   <th className="px-3 py-2 text-right font-medium">
                     型態訊號
@@ -376,6 +488,9 @@ export function TrendTable({
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right">
                       <ChangeCell amount={item.todayChangeAmount} pct={item.todayChangePct} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
+                      <TurnoverCell millions={item.avgTurnover20dMillions} />
                     </td>
                     <td className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums ${changeColorClass(item.netBuySellLots)}`}>
                       {formatLots(item.netBuySellLots)}
@@ -409,6 +524,12 @@ export function TrendTable({
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <CostBasisCell foreignCostBasis={item.foreignCostBasis} trustCostBasis={item.trustCostBasis} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
+                      <TrustCostDistanceCell item={item} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <PeerPeCell item={item} />
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <BottomPatternCell
@@ -480,6 +601,20 @@ export function TrendTable({
                     <span className="text-right tabular-nums font-medium text-zinc-600 dark:text-zinc-300">
                       {formatPrice(item.support)} / {formatPrice(item.resistance)}
                     </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded bg-zinc-50 px-2 py-1 dark:bg-white/[0.04]">
+                    <span className="text-zinc-400 dark:text-zinc-500">日均成交值</span>
+                    <TurnoverCell millions={item.avgTurnover20dMillions} />
+                  </div>
+                  <div className="flex items-center justify-between rounded bg-zinc-50 px-2 py-1 dark:bg-white/[0.04]">
+                    <span className="text-zinc-400 dark:text-zinc-500">PE／族群百分位</span>
+                    <span className="tabular-nums font-medium text-zinc-600 dark:text-zinc-300">
+                      {item.pe !== null ? item.pe.toFixed(1) : "—"} / {item.pePeerPercentile !== null ? `P${Math.round(item.pePeerPercentile)}` : "—"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded bg-zinc-50 px-2 py-1 dark:bg-white/[0.04]">
+                    <span className="text-zinc-400 dark:text-zinc-500">距投信成本</span>
+                    <TrustCostDistanceCell item={item} />
                   </div>
                   <div className="flex items-center justify-between rounded bg-zinc-50 px-2 py-1 dark:bg-white/[0.04]">
                     <span className="text-zinc-400 dark:text-zinc-500">外資/投信成本</span>
