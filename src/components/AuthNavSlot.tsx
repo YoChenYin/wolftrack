@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Star, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { logout } from "@/lib/auth/actions";
 
@@ -26,13 +26,7 @@ export async function AuthNavSlot() {
 
   return (
     <div className="flex shrink-0 items-center gap-3 text-sm font-medium">
-      <Link
-        href="/watchlist"
-        className="flex items-center gap-1 text-zinc-500 transition-colors hover:text-amber-700 dark:text-zinc-400 dark:hover:text-amber-400"
-      >
-        <Star className="h-3.5 w-3.5" strokeWidth={2.25} />
-        觀察清單
-      </Link>
+      {/* 2026-12-29：「觀察清單」連結拿掉——MarketNav的「我的追蹤」tab就是同一頁 */}
       <form action={logout}>
         <button
           type="submit"

@@ -3,6 +3,7 @@ import { fetchTaiexHistory } from "./twseClient";
 import { createRateLimiter } from "./rateLimiter";
 import { runTwDailyUpdate, type TwDailyUpdateResult } from "./runTwDailyUpdate";
 import { generateDailyReport, type GenerateDailyReportResult } from "@/lib/trend/tw/generateDailyReport";
+import { sendDailyPushDigests, type DigestResult } from "@/lib/push/dailyDigest";
 
 /**
  * 2026-09-30：台股每日更新的完整流程（抓股價/法人→重算訊號→每日異動報告），給兩個觸發來源共用：
@@ -28,6 +29,8 @@ export interface TwDailyPipelineState {
 export interface TwDailyPipelineResult {
   update: TwDailyUpdateResult;
   report: GenerateDailyReportResult;
+  /** 2026-12-29：每日追蹤推播（見src/lib/push/dailyDigest.ts），失敗不影響更新本身 */
+  push: DigestResult | { status: "failed"; error: string };
 }
 
 const globalForPipeline = globalThis as unknown as { twDailyPipelineRunning?: Promise<TwDailyPipelineResult> | null };
@@ -58,10 +61,15 @@ export function runTwDailyPipeline(source: string): Promise<TwDailyPipelineResul
   const run = (async () => {
     const update = await runTwDailyUpdate();
     const report = await generateDailyReport();
+    // 推播接在異動報告後面（推播內容就是從報告挑出來的），推播失敗只記log，不讓整個日更算失敗
+    const push = await sendDailyPushDigests().catch((err: unknown) => {
+      console.error("[tw-daily-pipeline] push digest failed:", err);
+      return { status: "failed" as const, error: err instanceof Error ? err.message : String(err) };
+    });
     console.log(
-      `[tw-daily-pipeline] done in ${Math.round((Date.now() - startedAt) / 1000)}s (source=${source}): prices=${update.pricesUpdated}, institutional=${update.institutionalUpdated}, signals wrote=${update.batch.written}, valuation wrote=${update.valuation.written}, report=${report.status}`
+      `[tw-daily-pipeline] done in ${Math.round((Date.now() - startedAt) / 1000)}s (source=${source}): prices=${update.pricesUpdated}, institutional=${update.institutionalUpdated}, signals wrote=${update.batch.written}, valuation wrote=${update.valuation.written}, report=${report.status}, push=${JSON.stringify(push)}`
     );
-    return { update, report };
+    return { update, report, push };
   })().finally(() => {
     globalForPipeline.twDailyPipelineRunning = null;
   });

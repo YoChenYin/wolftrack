@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Construction, LineChart, CandlestickChart, NotebookText, FileSearch, Globe, BarChart3 } from "lucide-react";
+import { Construction, LineChart, CandlestickChart, Radar, FileSearch, Globe, BarChart3 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 /**
@@ -10,12 +10,23 @@ import type { LucideIcon } from "lucide-react";
  * 隱藏（hidden: true）——不是刪除，之後要恢復只要把hidden改回false。基本面已經搬到
  * /tw/fundamentals（TwSectionNav底下的第三個分頁），不再是這裡的頂層項目。
  */
-const TABS: { href: string; icon: LucideIcon; label: string; underConstruction: boolean; hidden?: boolean }[] = [
+/**
+ * 2026-12-29：「交易紀錄」tab改成「我的追蹤」（/watchlist每日監控中心，合併觀察清單＋持倉＋
+ * 今日異動＋推播），/trade-log從那頁連過去，在交易紀錄頁時這個tab一樣亮起（alsoActive）。
+ */
+const TABS: {
+  href: string;
+  icon: LucideIcon;
+  label: string;
+  underConstruction: boolean;
+  hidden?: boolean;
+  alsoActive?: string[];
+}[] = [
   { href: "/", icon: Globe, label: "WolfTrack 狼蹤", underConstruction: true, hidden: true },
   { href: "/tw", icon: BarChart3, label: "WolfTrack TW", underConstruction: false },
   { href: "/macro", icon: LineChart, label: "總經", underConstruction: false },
   { href: "/futures", icon: CandlestickChart, label: "台指期", underConstruction: false, hidden: true },
-  { href: "/trade-log", icon: NotebookText, label: "交易紀錄", underConstruction: false },
+  { href: "/watchlist", icon: Radar, label: "我的追蹤", underConstruction: false, alsoActive: ["/trade-log"] },
   { href: "/expectation-gap", icon: FileSearch, label: "預期差", underConstruction: false, hidden: true },
 ];
 
@@ -27,7 +38,8 @@ export function MarketNav({ authSlot }: { authSlot?: React.ReactNode }) {
     <nav className="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <div className="mx-auto flex w-full max-w-6xl items-center gap-1 overflow-x-auto px-3 sm:px-6">
         {visibleTabs.map((tab) => {
-          const active = tab.href === "/" ? pathname === "/" : pathname.startsWith(tab.href);
+          const active =
+            tab.href === "/" ? pathname === "/" : [tab.href, ...(tab.alsoActive ?? [])].some((href) => pathname.startsWith(href));
           const Icon = tab.icon;
           return (
             <Link

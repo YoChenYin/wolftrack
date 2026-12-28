@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Bricolage_Grotesque, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import { MarketNav } from "@/components/MarketNav";
 import { AuthNavSlot } from "@/components/AuthNavSlot";
@@ -22,7 +22,14 @@ const twMono = IBM_Plex_Mono({ variable: "--font-tw-mono", subsets: ["latin"], w
 
 export const metadata: Metadata = {
   title: "WolfTrack 狼蹤",
-  description: "美股趨勢追蹤：反轉雷達 / 蓄勢待發 / 趨勢穩健",
+  description: "台股籌碼訊號選股與每日追蹤",
+  // 2026-12-29：PWA（加入主畫面後才能在iOS收推播，見app/manifest.ts）
+  appleWebApp: { capable: true, title: "狼蹤", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#181411",
 };
 
 export default async function RootLayout({

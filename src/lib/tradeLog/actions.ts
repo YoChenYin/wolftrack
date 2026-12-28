@@ -74,6 +74,7 @@ export async function createTradeEntry(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/trade-log");
+  revalidatePath("/watchlist");
 }
 
 /** 台北時間的今天（UTC+8，沒有日光節約） */
@@ -122,6 +123,7 @@ export async function recordTrackedEntry(formData: FormData): Promise<void> {
 
   revalidatePath("/tw/track-record");
   revalidatePath("/trade-log");
+  revalidatePath("/watchlist");
 }
 
 export async function closeTradeEntry(formData: FormData): Promise<void> {
@@ -145,6 +147,7 @@ export async function closeTradeEntry(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/trade-log");
+  revalidatePath("/watchlist");
   revalidatePath("/tw/track-record");
 }
 
@@ -154,6 +157,7 @@ export async function cancelTradeEntry(formData: FormData): Promise<void> {
   const result = await prisma.tradeLogEntry.updateMany({ where: { id, userId }, data: { status: "cancelled" } });
   if (result.count === 0) throw new Error("找不到這筆交易紀錄");
   revalidatePath("/trade-log");
+  revalidatePath("/watchlist");
 }
 
 export async function deleteTradeEntry(formData: FormData): Promise<void> {
@@ -162,4 +166,5 @@ export async function deleteTradeEntry(formData: FormData): Promise<void> {
   const result = await prisma.tradeLogEntry.deleteMany({ where: { id, userId } });
   if (result.count === 0) throw new Error("找不到這筆交易紀錄");
   revalidatePath("/trade-log");
+  revalidatePath("/watchlist");
 }

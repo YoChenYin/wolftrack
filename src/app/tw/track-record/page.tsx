@@ -1,12 +1,10 @@
-import { BarChart3, ClipboardCheck, Crosshair, ScrollText } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, BarChart3, ClipboardCheck, Crosshair, ScrollText } from "lucide-react";
 import { Card, SubCard } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { TwSectionNav } from "@/components/tw/TwSectionNav";
 import { TrackRecordTable } from "@/components/tw/TrackRecordTable";
 import { ReturnBarChart, computeDomain, type ReturnBarRow } from "@/components/tw/TrackRecordReturnChart";
-import { PositionTracker } from "@/components/tw/PositionTracker";
-import { getSessionUserId } from "@/lib/auth/dal";
-import { listSearchableStocks, listTrackedPositions } from "@/lib/trend/tw/positionTracking";
 import { twReturnColor } from "@/lib/tw/color";
 import { computeTrackRecord, summarizeTrades, TRACK_RECORD_START_DATE, type TrackRecordStats } from "@/lib/trend/tw/trackRecord";
 import {
@@ -113,11 +111,7 @@ function toBarRow(key: string, label: string, trades: TrackRecordTrade[]): Retur
 }
 
 export default async function TwTrackRecordPage() {
-  const [{ trades, latestDate, todaySignals }, userId] = await Promise.all([computeTrackRecord(), getSessionUserId()]);
-  const [stocks, positions] = await Promise.all([
-    listSearchableStocks(latestDate),
-    userId ? listTrackedPositions(userId) : Promise.resolve([]),
-  ]);
+  const { trades, latestDate, todaySignals } = await computeTrackRecord();
   const closed = trades.filter((t) => t.status === "closed");
   const open = trades.filter((t) => t.status === "open");
   const closedStats = summarizeTrades(closed);
@@ -213,12 +207,20 @@ export default async function TwTrackRecordPage() {
 
         <div className="tw-reveal" style={{ animationDelay: "100ms" }}>
           <Card>
+            {/* 2026-12-29：「我的進場追蹤」搬到每日監控中心（/watchlist），跟觀察清單、今日異動、
+                推播放在一起，這裡只留入口 */}
             <SectionHeader icon={Crosshair} iconColor="rose" title="我的進場追蹤" />
-            <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
-              挑今天要買的股票記錄進場，之後每天依上面同一套出場規則提醒你續抱還是該賣
-            </p>
-            <div className="mt-4">
-              <PositionTracker loggedIn={userId !== null} latestDate={latestDate} todaySignals={todaySignals} stocks={stocks} positions={positions} />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                今天有 {todaySignals.length} 檔新出現進場訊號。記錄進場、每日出場提醒與推播，都移到「我的追蹤」。
+              </p>
+              <Link
+                href="/watchlist#positions"
+                className="group inline-flex items-center gap-1 rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+              >
+                前往我的追蹤
+                <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" strokeWidth={2.25} />
+              </Link>
             </div>
           </Card>
         </div>

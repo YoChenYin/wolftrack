@@ -1087,6 +1087,7 @@ model User {
 
   watchlistItems UserWatchlistItem[]
   tradeLogEntries TradeLogEntry[]
+  pushSubscriptions PushSubscription[]
 
   @@map("users")
 }
@@ -1106,6 +1107,30 @@ model UserWatchlistItem {
   @@unique([userId, stockId])
   @@index([userId])
   @@map("user_watchlist_items")
+}
+
+/// 2026-12-29：Web Push訂閱（PWA推播，見src/lib/push/）。一個使用者可以有多台裝置，各自一筆，
+/// endpoint是瀏覽器推播服務給的唯一網址。推播服務回404/410代表訂閱已失效，會直接刪掉；
+/// 其他失敗累計failureCount，連續失敗太多次也刪掉，避免每天對死掉的訂閱重試。
+model PushSubscription {
+  id        Int     @id @default(autoincrement())
+  userId    Int     @map("user_id")
+  endpoint  String  @unique
+  p256dh    String
+  auth      String
+  userAgent String? @map("user_agent")
+
+  /// 最後一次送出每日摘要的交易日——同一個交易日的摘要只送一次（日更流程可能被手動force重跑）
+  lastDigestDate DateTime? @map("last_digest_date") @db.Date
+  failureCount   Int       @default(0) @map("failure_count")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }
 
 /// MA5/10/20排列狀態，見backtestScenario.ts的classifyMaArrangement()
