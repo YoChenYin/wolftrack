@@ -16,6 +16,12 @@ import { Sparkline } from "@/components/ui/Sparkline";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { PositionTracker } from "@/components/tw/PositionTracker";
 import { PushSettings } from "@/components/monitor/PushSettings";
+import { BriefCard, type BriefView } from "@/components/brief/BriefCard";
+import { PortfolioSummary } from "@/components/brief/PortfolioSummary";
+import { collectUserFacts } from "@/lib/brief/collectFacts";
+import type { BriefContent } from "@/lib/brief/generateBrief";
+import { hasFeature } from "@/lib/auth/permissions";
+import { prisma } from "@/lib/prisma";
 
 // 個人化清單，不能被凍結成靜態快照
 export const dynamic = "force-dynamic";
@@ -27,12 +33,55 @@ export const dynamic = "force-dynamic";
  * 3. 觀察清單：每檔附今天的訊號、距法人成本、營收動能，不再只有收盤價
  * 完整交易紀錄（/trade-log）保留，從這裡連過去。
  */
-export default async function WatchlistPage() {
+const BRIEF_HISTORY_COUNT = 10;
+
+/** AI每日簡報（只有aiBrief權限才查）：指定日期或最新一份，加上最近幾份的日期清單 */
+async function loadBrief(userId: number, date: string | undefined): Promise<{ brief: BriefView | null; history: string[] }> {
+  const validDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date) : null;
+  const [row, recent] = await Promise.all([
+    prisma.dailyBrief.findFirst({
+      where: { userId, ...(validDate ? { briefDate: validDate } : {}) },
+      orderBy: { briefDate: "desc" },
+    }),
+    prisma.dailyBrief.findMany({ where: { userId }, orderBy: { briefDate: "desc" }, take: BRIEF_HISTORY_COUNT, select: { briefDate: true } }),
+  ]);
+  const toDate = (d: Date) => d.toISOString().slice(0, 10);
+  return {
+    brief: row
+      ? {
+          briefDate: toDate(row.briefDate),
+          status: row.status,
+          content: row.content as unknown as BriefContent | null,
+          issues: Array.isArray(row.issues) ? (row.issues as string[]) : [],
+          model: row.model,
+          createdAt: row.createdAt.toISOString(),
+        }
+      : null,
+    history: recent.map((r) => toDate(r.briefDate)).reverse(),
+  };
+}
+
+export default async function WatchlistPage({ searchParams }: { searchParams: Promise<{ brief?: string }> }) {
   const user = await getCurrentUser();
   if (!user) return null; // proxy.ts已經攔截未登入導去/login，這裡是防禦性寫法
 
-  const [monitor, trackRecord] = await Promise.all([getMonitorData(user.id), computeTrackRecord()]);
-  const stocks = await listSearchableStocks(trackRecord.latestDate);
+  const canBrief = hasFeature(user, "aiBrief");
+  const { brief: briefParam } = await searchParams;
+  const [monitor, trackRecord, briefData] = await Promise.all([
+    getMonitorData(user.id),
+    computeTrackRecord(),
+    canBrief ? loadBrief(user.id, briefParam) : Promise.resolve(null),
+  ]);
+  const [stocks, userFacts] = await Promise.all([listSearchableStocks(trackRecord.latestDate), collectUserFacts(user.id, monitor)]);
+  // 簡報裡的股票代號顯示成名稱（持倉、觀察清單、當天facts裡的新訊號都可能出現）
+  const briefNames = new Map<string, string>(monitor.rows.map((r) => [r.ticker, stripCompanySuffix(r.companyName)]));
+  if (briefData?.brief) {
+    const facts = (await prisma.dailyBrief.findFirst({
+      where: { userId: user.id, briefDate: new Date(briefData.brief.briefDate) },
+      select: { facts: true },
+    }))?.facts as { market?: { newLongSignalPicks?: { ticker: string; name: string }[] } } | undefined;
+    for (const p of facts?.market?.newLongSignalPicks ?? []) briefNames.set(p.ticker, stripCompanySuffix(p.name));
+  }
   const watchRows = monitor.rows.filter((r) => r.inWatchlist);
   const reportIsCurrent = monitor.reportDate !== null && monitor.reportDate === monitor.latestTradeDate;
 
@@ -78,6 +127,12 @@ export default async function WatchlistPage() {
             </form>
           </div>
         </header>
+
+        {briefData && (
+          <div className="tw-reveal" style={{ animationDelay: "20ms" }}>
+            <BriefCard brief={briefData.brief} history={briefData.history} names={briefNames} />
+          </div>
+        )}
 
         <div className="tw-reveal grid gap-4 md:grid-cols-[1fr_auto]" style={{ animationDelay: "40ms" }}>
           <Card>
@@ -127,6 +182,9 @@ export default async function WatchlistPage() {
               </Link>
               同一套出場規則提醒續抱或出場
             </p>
+            <div className="mt-4">
+              <PortfolioSummary facts={userFacts} />
+            </div>
             <div className="mt-4">
               <PositionTracker
                 loggedIn

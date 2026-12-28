@@ -24,19 +24,24 @@ export interface MarketRegime {
   bull: boolean;
   /** 200日線近20個交易日的變化%，判斷均線本身是上彎還是下彎 */
   ma200SlopePct: number;
+  /** 當天加權指數漲跌% */
+  changePct: number;
 }
 
-export async function getCurrentMarketRegime(): Promise<MarketRegime | null> {
+/** offsetDays：往前推幾個交易日（0＝最新一天，1＝前一個交易日），AI簡報用來判斷大盤環境是不是今天才改變 */
+export async function getCurrentMarketRegime(offsetDays = 0): Promise<MarketRegime | null> {
   const taiex = await prisma.stock.findFirst({ where: { market: "TW", ticker: "TAIEX" }, select: { id: true } });
   if (!taiex) return null;
 
-  const rows = await prisma.twDailyPrice.findMany({
+  const need = MA_PERIOD + SLOPE_LOOKBACK + 1;
+  const all = await prisma.twDailyPrice.findMany({
     where: { stockId: taiex.id },
     orderBy: { tradeDate: "desc" },
-    take: MA_PERIOD + SLOPE_LOOKBACK,
+    take: need + offsetDays,
     select: { tradeDate: true, close: true },
   });
-  if (rows.length < MA_PERIOD + SLOPE_LOOKBACK) return null;
+  const rows = all.slice(offsetDays);
+  if (rows.length < need) return null;
 
   const closes = rows.map((r) => Number(r.close)); // 由新到舊
   const avg = (from: number) => closes.slice(from, from + MA_PERIOD).reduce((a, b) => a + b, 0) / MA_PERIOD;
@@ -51,6 +56,7 @@ export async function getCurrentMarketRegime(): Promise<MarketRegime | null> {
     distancePct: round2(((close - ma200) / ma200) * 100),
     bull: close > ma200,
     ma200SlopePct: round2(((ma200 - ma200Earlier) / ma200Earlier) * 100),
+    changePct: round2(((close - closes[1]) / closes[1]) * 100),
   };
 }
 
