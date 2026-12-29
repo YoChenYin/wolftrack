@@ -15,6 +15,8 @@ import type { BadgeStats } from "@/lib/trend/tw/backtestSummary";
 import type { MarketRegime, RegimeBacktestStats } from "@/lib/trend/tw/marketRegime";
 import { MarketRegimeBanner } from "./tw/MarketRegimeBanner";
 import { ScreenerControls } from "./tw/ScreenerControls";
+import { CsvExportButton } from "./ui/CsvExportButton";
+import { screenerCsv } from "@/lib/trend/screenerCsv";
 import { applyScreenerFilters, DEFAULT_SCREENER_FILTERS, type ScreenerFilters } from "@/lib/trend/screenerFilters";
 import type { Market } from "@/generated/prisma/enums";
 
@@ -254,6 +256,12 @@ export function SectorTrendsBoard({
               onChange={handleFiltersChange}
               shownCount={currentFiltered.length}
               totalCount={data.groups[selectedCategory]?.length ?? 0}
+              actions={
+                <CsvExportButton
+                  filename={`wolftrack-${TACTICAL_STATUS_META[selectedCategory].title}-${data.asOfDate ?? "latest"}.csv`}
+                  data={screenerCsv(currentFiltered, TACTICAL_STATUS_META[selectedCategory].title, data.asOfDate)}
+                />
+              }
             />
             <div className="flex gap-2">
               <FilterPill label="多方" active={twSide === "long"} onClick={() => handleSelectSide("long")} />

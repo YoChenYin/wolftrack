@@ -66,11 +66,14 @@ export function ScreenerControls({
   onChange,
   shownCount,
   totalCount,
+  actions,
 }: {
   filters: ScreenerFilters;
   onChange: (next: ScreenerFilters) => void;
   shownCount: number;
   totalCount: number;
+  /** 標題列右側的額外按鈕（匯出CSV） */
+  actions?: React.ReactNode;
 }) {
   const set = <K extends keyof ScreenerFilters>(key: K, value: ScreenerFilters[K]) => onChange({ ...filters, [key]: value });
   const isDefault = isDefaultFilters(filters);
@@ -85,16 +88,19 @@ export function ScreenerControls({
             {shownCount}/{totalCount} 檔
           </span>
         </div>
-        {!isDefault && (
-          <button
-            type="button"
-            onClick={() => onChange(DEFAULT_SCREENER_FILTERS)}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
-          >
-            <RotateCcw className="h-3 w-3" strokeWidth={2.25} />
-            重設
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {!isDefault && (
+            <button
+              type="button"
+              onClick={() => onChange(DEFAULT_SCREENER_FILTERS)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+            >
+              <RotateCcw className="h-3 w-3" strokeWidth={2.25} />
+              重設
+            </button>
+          )}
+          {actions}
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <Field

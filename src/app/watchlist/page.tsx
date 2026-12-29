@@ -12,6 +12,8 @@ import { stripCompanySuffix } from "@/lib/formatCompanyName";
 import { twReturnColor } from "@/lib/tw/color";
 import { Card } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
+import { CsvExportButton } from "@/components/ui/CsvExportButton";
+import { csvNumber, csvTicker, type CsvData } from "@/lib/csv";
 import { Sparkline } from "@/components/ui/Sparkline";
 import { InfoTooltip } from "@/components/InfoTooltip";
 import { PositionTracker } from "@/components/tw/PositionTracker";
@@ -199,8 +201,11 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
 
         <div className="tw-reveal" style={{ animationDelay: "160ms" }}>
           <Card className="!p-0 overflow-hidden">
-            <div className="px-5 pt-5">
+            <div className="flex items-center justify-between gap-3 px-5 pt-5">
               <SectionHeader icon={Star} iconColor="amber" title={`觀察清單（${watchRows.length}）`} />
+              {watchRows.length > 0 && (
+                <CsvExportButton filename={`wolftrack-觀察清單-${monitor.latestTradeDate ?? "latest"}.csv`} data={watchlistCsv(watchRows)} />
+              )}
             </div>
             {watchRows.length === 0 ? (
               <p className="px-5 pb-5 pt-3 text-sm text-zinc-500 dark:text-zinc-400">
@@ -310,6 +315,22 @@ function CostCell({ trust, foreign }: { trust: number | null; foreign: number | 
       </span>
     </div>
   );
+}
+
+function watchlistCsv(rows: MonitorRow[]): CsvData {
+  return {
+    headers: [
+      "收盤日期", "代號", "名稱", "收盤", "今日漲跌%", "持倉中", "今日訊號", "連續天數", "底部型態", "距投信成本%", "距外資成本%",
+      "20日均成交值(百萬)", "營收月份", "近3月營收年增%", "近12月營收年增%", "備註",
+    ],
+    rows: rows.map((r) => [
+      r.closeDate, csvTicker(r.ticker), stripCompanySuffix(r.companyName), csvNumber(r.close), csvNumber(r.todayChangePct),
+      r.isPosition ? "是" : "", r.signal?.label, r.signal?.streakDays,
+      r.bottomPattern ? `${r.bottomPattern.label}${r.bottomPattern.confirmed ? "突破確認" : "接近突破"}` : null,
+      csvNumber(r.trustCostDistancePct, 1), csvNumber(r.foreignCostDistancePct, 1), csvNumber(r.avgTurnover20dMillions, 1),
+      r.revenueMomentum?.month, csvNumber(r.revenueMomentum?.yoy3Pct, 1), csvNumber(r.revenueMomentum?.yoy12Pct, 1), r.note,
+    ]),
+  };
 }
 
 function WatchTable({ rows }: { rows: MonitorRow[] }) {
