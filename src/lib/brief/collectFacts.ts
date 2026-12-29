@@ -93,7 +93,7 @@ export async function collectMarketFacts() {
     const side = bull === null ? null : bull ? stats?.bull : stats?.bear;
     return {
       category: STATUS_LABEL[status]!,
-      side: LONG.includes(status) ? "多方" : "空方",
+      side: LONG.includes(status) ? "多方" : "法人賣超（僅供參考，歷史上之後股價平均仍上漲）",
       total: items.length,
       newToday: items.filter((i) => newToday.get(i.ticker) === status).length,
       historyInCurrentRegime: side

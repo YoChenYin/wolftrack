@@ -48,10 +48,13 @@ export const ACCELERATION_MARGIN_PP = 5;
 /** 營收狀態最多沿用多久：最新已公布月份的公布日距今超過這個天數就視為資料過舊，不給狀態 */
 const MAX_STALENESS_DAYS = 70;
 
+/** month是當月第一天（YYYY-MM-01）。用整數算、不建Date：選股頁一次要算幾百檔×十幾年的月份，
+ * 這個函式會被呼叫幾十萬次，用Date時佔掉整頁七成以上的計算時間 */
 function addMonths(month: string, n: number): string {
-  const d = new Date(`${month}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + n);
-  return d.toISOString().slice(0, 10);
+  const total = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + n;
+  const y = Math.floor(total / 12);
+  const m = (total % 12) + 1;
+  return `${y}-${m < 10 ? "0" : ""}${m}-01`;
 }
 
 export function revenueAvailableFrom(month: string): string {

@@ -2,6 +2,7 @@
 
 import { SlidersHorizontal, RotateCcw } from "lucide-react";
 import {
+  ATTENTION_OPTIONS,
   COST_OPTIONS,
   REVENUE_OPTIONS,
   SORT_OPTIONS,
@@ -102,7 +103,7 @@ export function ScreenerControls({
           {actions}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         <Field
           label="流動性（20日均成交值）"
           value={filters.minTurnoverMillions}
@@ -119,8 +120,20 @@ export function ScreenerControls({
           active={filters.valuation !== "all"}
         />
         <Field label="法人成本" value={filters.cost} options={COST_OPTIONS} onChange={(v) => set("cost", v)} active={filters.cost !== "all"} />
+        <Field
+          label="法人關注"
+          value={filters.attention}
+          options={ATTENTION_OPTIONS}
+          onChange={(v) => set("attention", v)}
+          active={filters.attention !== "all"}
+        />
         <Field label="排序" value={filters.sort} options={SORT_OPTIONS} onChange={(v) => set("sort", v)} active={filters.sort !== "coreScore"} />
       </div>
+      {filters.attention !== "all" && (
+        <p className="mt-2 text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
+          法人報告目前只有玉山證券一個來源，法說會語氣由 AI 判讀公司簡報。這兩項還沒有回測過，適合用來找研究題目，不代表之後會漲。
+        </p>
+      )}
       {filters.revenue === "accelerating" && (
         <p className="mt-2 text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
           營收加速是目前唯一在 train/test 兩段都驗證過有預測力的基本面條件（40日超額報酬高於全部事件），疊在籌碼訊號上屬於溫和加分，投信轉買最明顯。

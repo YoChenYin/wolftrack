@@ -57,7 +57,7 @@ export function buildReportSections(report: {
   const transitions: ReportSection = {
     id: "transitions",
     up: { label: "進入多方分類", rows: [] },
-    down: { label: "進入空方分類", rows: [] },
+    down: { label: "進入法人賣超分類", rows: [] },
     other: { label: "移出分類", rows: [] },
   };
   for (const t of list<CategoryTransition>(report.categoryTransitions)) {
@@ -134,7 +134,7 @@ export function buildReportSections(report: {
   const streaks: ReportSection = {
     id: "streaks",
     up: { label: "多方分類持續中", rows: [] },
-    down: { label: "空方分類持續中", rows: [] },
+    down: { label: "法人賣超持續中", rows: [] },
     other: null,
   };
   for (const s of list<CategoryStreak>(report.categoryStreaks).sort((a, b) => b.streakDays - a.streakDays)) {

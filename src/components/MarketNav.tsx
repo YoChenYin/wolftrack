@@ -14,6 +14,10 @@ import type { LucideIcon } from "lucide-react";
  * 2026-12-29：「交易紀錄」tab改成「我的追蹤」（/watchlist每日監控中心，合併觀察清單＋持倉＋
  * 今日異動＋推播），/trade-log從那頁連過去，在交易紀錄頁時這個tab一樣亮起（alsoActive）。
  */
+/**
+ * 2026-12-29隱藏頁去留：台指期、預期差維持隱藏。預期差的ExpectationGapNote沒有綁使用者、寫入也沒檢查登入，
+ * 要恢復必須先補這兩件事，否則任何人都能寫入。YouTube管線保留，個股頁與產業鏈簡報仍在用它的資料。
+ */
 const TABS: {
   href: string;
   icon: LucideIcon;

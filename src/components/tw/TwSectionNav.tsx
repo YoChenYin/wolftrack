@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ListFilter, Activity, Workflow, Presentation, Landmark, Scale, PieChart, ClipboardCheck } from "lucide-react";
+import { ListFilter, Activity, Workflow, Presentation, Landmark, PieChart, ClipboardCheck } from "lucide-react";
 
 const TABS = [
   { href: "/tw", icon: ListFilter, label: "選股-TW" },
   { href: "/tw/report", icon: Activity, label: "今日異動" },
   { href: "/tw/chains", icon: Workflow, label: "產業鏈" },
   { href: "/tw/fundamentals", icon: Presentation, label: "基本面" },
-  { href: "/tw/institutional-reports", icon: Landmark, label: "法人報告" },
+  { href: "/tw/institutional-reports", icon: Landmark, label: "法人在看什麼" },
   { href: "/tw/etf", icon: PieChart, label: "ETF" },
   { href: "/tw/track-record", icon: ClipboardCheck, label: "績效驗證" },
-  { href: "/tw/rebalance", icon: Scale, label: "再平衡" },
 ];
 
 /**
@@ -29,6 +28,7 @@ const TABS = [
  * 2026-09再加第七個分頁「績效驗證」——平台實際選股照固定進出場規則模擬的逐筆報酬，見trackRecord.ts。
  * 2026-10-27：拿掉「每日異動」分頁（報告仍每天產生、存在tw_daily_market_report，只是不再顯示），
  * 新增「再平衡」分頁（0050＋正2再平衡策略回測，見scripts/backtest-rebalance.ts）。
+ * 2026-12-29：「再平衡」移到總經底下（/macro/rebalance，是資產配置不是選股），舊網址會轉址。
  * 2026-12-29：恢復「今日異動」分頁（重做版面，見app/tw/report/page.tsx），放在選股旁邊。
  */
 export function TwSectionNav() {

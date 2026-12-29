@@ -43,6 +43,9 @@ export const TRACK_RECORD_EXIT_RULE: ExitRule = {
   patternTakeProfit: true,
 };
 
+/** 一買一賣的成本：手續費0.1425%×2＋證交稅0.3%，未計券商折扣 */
+export const ROUND_TRIP_COST_PCT = 0.585;
+
 export const ENTRY_SIGNAL_LABEL: Record<EntrySignal, string> = {
   trustTurnBuy: "投信轉買",
   combinedBuy: "投信外資合買",

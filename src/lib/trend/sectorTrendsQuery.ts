@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { queryStockAttention } from "@/lib/attention/queryStockAttention";
+import type { StockAttention } from "@/lib/attention/types";
 import type { TrendStatus, Market } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -113,6 +115,8 @@ export interface SectorTrendItem {
   revenueYoyGrowthPct: number | null;
   /** 該筆月營收所屬月份，YYYY-MM，方便顯示「這是幾月的資料」 */
   revenueMonth: string | null;
+  /** 2026-12-29：近期法人報告提及＋法說會訊號，只有fetchSectorTrendsGrouped()的TW分類會填 */
+  attention: StockAttention | null;
   /** 2026-10-14新增：營收動能（加速/減速/歷史新高/同期新高），TW限定，null=營收歷史不足或資料過舊 */
   revenueMomentum: RevenueMomentumBadge | null;
   /** 近20個交易日收盤價，給表格內的迷你走勢圖用；沿用computeVolatilityStats已經抓好的90日歷史，不多打一次查詢 */
@@ -216,7 +220,6 @@ type SignalRow = {
     companyName: string;
     sector: { sectorCode: string; sectorName: string; sectorNameZh: string | null };
     themes: { theme: { themeCode: string; themeNameZh: string | null } }[];
-    monthlyRevenues: { revenueMonth: Date; yoyGrowthPct: Prisma.Decimal | null }[];
   };
 };
 
@@ -242,6 +245,9 @@ export interface VolatilityStats {
   foreignCostBasis: number | null;
   trustCostBasis: number | null;
   revenueMomentum: RevenueMomentumBadge | null;
+  /** 最新一期月營收 */
+  revenueYoyGrowthPct: number | null;
+  revenueMonth: string | null;
   avgTurnover20dMillions: number | null;
 }
 
@@ -284,7 +290,7 @@ function classifyBollinger(bars: OhlcvBar[]): {
   return { signal: result.signal, trend: result.trend, score: result.score, detail };
 }
 
-function toItem(row: SignalRow, stats?: VolatilityStats, peerPe?: PeerPe): SectorTrendItem {
+function toItem(row: SignalRow, stats?: VolatilityStats, peerPe?: PeerPe, attention?: StockAttention): SectorTrendItem {
   const coreScore = Number(row.coreScore);
   const priceAtSignal = row.priceAtSignal !== null ? Number(row.priceAtSignal) : null;
   const priceNow = Number(row.closePrice);
@@ -293,8 +299,6 @@ function toItem(row: SignalRow, stats?: VolatilityStats, peerPe?: PeerPe): Secto
   const daysSinceSignal = row.reversalPointDate
     ? Math.round((row.tradeDate.getTime() - row.reversalPointDate.getTime()) / 86_400_000)
     : null;
-  const latestRevenue = row.stock.monthlyRevenues[0];
-
   return {
     ticker: row.stock.ticker,
     companyName: row.stock.companyName,
@@ -330,8 +334,9 @@ function toItem(row: SignalRow, stats?: VolatilityStats, peerPe?: PeerPe): Secto
     chipConcentration5: row.chipConcentration5 !== null && row.chipConcentration5 !== undefined ? Number(row.chipConcentration5) : null,
     chipConcentration10: row.chipConcentration10 !== null && row.chipConcentration10 !== undefined ? Number(row.chipConcentration10) : null,
     chipConcentration20: row.chipConcentration20 !== null && row.chipConcentration20 !== undefined ? Number(row.chipConcentration20) : null,
-    revenueYoyGrowthPct: latestRevenue?.yoyGrowthPct !== undefined && latestRevenue?.yoyGrowthPct !== null ? Number(latestRevenue.yoyGrowthPct) : null,
-    revenueMonth: latestRevenue ? latestRevenue.revenueMonth.toISOString().slice(0, 7) : null,
+    revenueYoyGrowthPct: stats?.revenueYoyGrowthPct ?? null,
+    revenueMonth: stats?.revenueMonth ?? null,
+    attention: attention ?? null,
     revenueMomentum: stats?.revenueMomentum ?? null,
     sparkline: stats?.sparkline ?? null,
     support: stats?.support ?? null,
@@ -376,12 +381,15 @@ async function computePeerPe(stockIds: number[]): Promise<Map<number, PeerPe>> {
       where: { market: "TW", isActive: true, ticker: { not: "TAIEX" }, NOT: { industry: { contains: "ETF" } } },
       select: { id: true, ticker: true, sector: { select: { sectorNameZh: true, sectorName: true } } },
     }),
-    prisma.twStockFundamentals.findMany({
-      where: { stock: { market: "TW" } },
-      orderBy: [{ stockId: "asc" }, { tradeDate: "desc" }],
-      distinct: ["stockId"],
-      select: { stockId: true, pe: true },
-    }),
+    // 不用findMany+distinct：Prisma的distinct是把整張歷史表撈回來再去重，正式站每次要好幾秒。
+    // LATERAL走(stock_id, trade_date)索引，每檔只讀最新一筆
+    prisma.$queryRaw<{ stockId: number; pe: Prisma.Decimal | null }[]>`
+      SELECT s.id AS "stockId", f.pe
+      FROM stocks s
+      CROSS JOIN LATERAL (
+        SELECT pe FROM tw_stock_fundamentals WHERE stock_id = s.id ORDER BY trade_date DESC LIMIT 1
+      ) f
+      WHERE s.market = 'TW'`,
   ]);
 
   const peById = new Map<number, number>();
@@ -462,21 +470,14 @@ export async function computeVolatilityStats(
 
   const stockIds = [...new Set(rows.map((r) => r.stockId))];
   const cutoff = new Date(Date.now() - VOLATILITY_LOOKBACK_DAYS * 86_400_000);
-  const [history, institutionalHistory, institutionalDailyHistory, revenueHistory] = await Promise.all([
+  const [history, institutionalDailyHistory, revenueHistory] = await Promise.all([
     prisma.twDailyPrice.findMany({
       where: { stockId: { in: stockIds }, tradeDate: { gte: cutoff } },
       orderBy: [{ stockId: "asc" }, { tradeDate: "asc" }],
       select: { stockId: true, tradeDate: true, open: true, high: true, low: true, close: true, volume: true },
     }),
-    prisma.twInstitutionalTrading.findMany({
-      where: { stockId: { in: stockIds }, tradeDate: { gte: cutoff } },
-      orderBy: [{ stockId: "asc" }, { tradeDate: "desc" }],
-      distinct: ["stockId"],
-      select: { stockId: true, tradeDate: true, foreignNetBuyShares: true, investTrustNetBuyShares: true },
-    }),
-    // 2026-08-19新增：外資/投信成本價（institutionalCostBasis.ts）需要完整每日序列，不是
-    // 上面那個只取「最新一天」的institutionalHistory——獨立查一次，一樣受VOLATILITY_LOOKBACK_DAYS
-    // 窗口限制（跟支撐/壓力用同一個90日窗口，內部各自的60交易日邏輯自己再切）
+    // 2026-08-19新增：外資/投信成本價（institutionalCostBasis.ts）需要完整每日序列；
+    // 「最新一天」的買賣超也從這份取最後一筆，不另外查。受VOLATILITY_LOOKBACK_DAYS窗口限制（跟支撐/壓力用同一個90日窗口，內部各自的60交易日邏輯自己再切）
     prisma.twInstitutionalTrading.findMany({
       where: { stockId: { in: stockIds }, tradeDate: { gte: cutoff } },
       orderBy: [{ stockId: "asc" }, { tradeDate: "asc" }],
@@ -487,7 +488,7 @@ export async function computeVolatilityStats(
     prisma.twMonthlyRevenue.findMany({
       where: { stockId: { in: stockIds } },
       orderBy: [{ stockId: "asc" }, { revenueMonth: "asc" }],
-      select: { stockId: true, revenueMonth: true, revenue: true },
+      select: { stockId: true, revenueMonth: true, revenue: true, yoyGrowthPct: true },
     }),
   ]);
 
@@ -544,7 +545,9 @@ export async function computeVolatilityStats(
     });
     seriesByStock.set(h.stockId, list);
   }
-  const latestInstitutionalByStock = new Map(institutionalHistory.map((h) => [h.stockId, h]));
+  // 兩份都依日期由舊到新排，Map後寫的蓋掉前面的，留下來的就是最新一筆
+  const latestInstitutionalByStock = new Map(institutionalDailyHistory.map((h) => [h.stockId, h]));
+  const latestRevenueByStock = new Map(revenueHistory.map((r) => [r.stockId, r]));
   const reversalDateByStock = new Map(rows.map((r) => [r.stockId, r.reversalPointDate]));
 
   const result = new Map<number, VolatilityStats>();
@@ -625,6 +628,7 @@ export async function computeVolatilityStats(
     // 連續成立的交易日數——跟classifyChipFlow.ts內部算「合買/合賣第幾天」是同一個概念
     const signalStreakTradingDays = reversalDate ? sinceSignalSeries.length : null;
 
+    const latestRevenue = latestRevenueByStock.get(stockId);
     const turnoverWindow = series.slice(-TURNOVER_WINDOW);
     const avgTurnover20dMillions =
       turnoverWindow.length >= MIN_TURNOVER_DAYS
@@ -673,6 +677,8 @@ export async function computeVolatilityStats(
       foreignCostBasis,
       trustCostBasis,
       revenueMomentum: revenueMomentumByStock.get(stockId) ?? null,
+      revenueYoyGrowthPct: latestRevenue && latestRevenue.yoyGrowthPct !== null ? Number(latestRevenue.yoyGrowthPct) : null,
+      revenueMonth: latestRevenue ? latestRevenue.revenueMonth.toISOString().slice(0, 7) : null,
       avgTurnover20dMillions,
     });
   }
@@ -727,7 +733,6 @@ const SIGNAL_INCLUDE = {
     include: {
       sector: true,
       themes: { include: { theme: true } },
-      monthlyRevenues: { orderBy: { revenueMonth: "desc" }, take: 1 },
     },
   },
 } satisfies Prisma.DailyTrendSignalInclude;
@@ -842,14 +847,17 @@ export async function fetchSectorTrendsGrouped(options: {
   const slicedChipLeading = chipLeadingRows.slice(0, CHIP_LEADING_LIMIT);
 
   const displayedRows = [...marketStatuses.flatMap((status) => groups[status]), ...slicedChipLeading];
-  const [statsByStockId, peerPeByStockId] = await Promise.all([
+  const [statsByStockId, peerPeByStockId, attentionByStockId] = await Promise.all([
     computeVolatilityStats(displayedRows),
     market === "TW" ? computePeerPe(displayedRows.map((r) => r.stockId)) : Promise.resolve(new Map<number, PeerPe>()),
+    market === "TW" ? queryStockAttention(displayedRows.map((r) => r.stockId)) : Promise.resolve(new Map<number, StockAttention>()),
   ]);
 
   const populatedGroups = { ...emptyGroups };
   for (const status of marketStatuses) {
-    populatedGroups[status] = groups[status].map((r) => toItem(r, statsByStockId.get(r.stockId), peerPeByStockId.get(r.stockId)));
+    populatedGroups[status] = groups[status].map((r) =>
+      toItem(r, statsByStockId.get(r.stockId), peerPeByStockId.get(r.stockId), attentionByStockId.get(r.stockId)),
+    );
   }
 
   return {

@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { strictTools } from "@/lib/llmStrictSchema";
+import { repairEarningsFields } from "./repairEarningsCall";
 
 /**
  * 龍頭股法說會簡報PDF擷取文字後的LLM解析，跟 youtube/parseTranscript.ts 同樣用forced
@@ -106,5 +107,6 @@ export async function parseEarningsCall(pdfText: string): Promise<EarningsCallAn
     throw new Error("[parseEarningsCall] Claude did not return a tool_use block");
   }
 
-  return toolUse.input as EarningsCallAnalysis;
+  // 模型偶爾把多個欄位塞進同一個字串，先放回正確欄位
+  return repairEarningsFields(toolUse.input as EarningsCallAnalysis) as EarningsCallAnalysis;
 }

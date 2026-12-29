@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { clearMarketCache } from "@/lib/cache/marketCache";
 import { fetchTaiexHistory } from "./twseClient";
 import { createRateLimiter } from "./rateLimiter";
 import { runTwDailyUpdate, type TwDailyUpdateResult } from "./runTwDailyUpdate";
@@ -63,6 +64,7 @@ export function runTwDailyPipeline(source: string): Promise<TwDailyPipelineResul
   console.log(`[tw-daily-pipeline] start (source=${source})`);
   const run = (async () => {
     const update = await runTwDailyUpdate();
+    clearMarketCache();
     const report = await generateDailyReport();
     // AI簡報要用到異動報告，接在報告後面；推播再接在簡報後面（有簡報權限的人推簡報摘要）。
     // 兩者失敗都只記log，不讓整個日更算失敗

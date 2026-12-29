@@ -28,6 +28,8 @@ export interface SimDay {
   hasBottomPattern: boolean;
   bottomPatternDescription: string | null;
   bottomPatternTargetPrice: number | null;
+  /** 型態突破價，只有研究腳本回溯重算時才有（daily_trend_signals沒存這個欄位） */
+  bottomPatternBreakoutLevel?: number | null;
 }
 
 export interface SimTrade {

@@ -4,6 +4,9 @@ import type { TrackedPosition } from "@/lib/trend/tw/positionTracking";
  * 2026-12-29：持倉的部位層級計算（比重、現金、族群集中度），純函式。AI每日簡報跟「我的追蹤」頁
  * 共用。門檻是一般主動型基金常見的單一持股／單一族群上限，屬於風控提醒，不是回測出來的最佳值。
  */
+/** 只是事實，不算風險：回測顯示法人賣超之後股價平均仍上漲（路線圖第6項） */
+const INSTITUTIONAL_SELL_FLAG = "今天投信轉賣或外資投信同步賣超（法人動作，不是賣出規則）";
+
 export const SINGLE_POSITION_MAX_PCT = 20;
 export const GROUP_MAX_PCT = 40;
 
@@ -92,8 +95,8 @@ export function computePortfolioExposure(
       flags.push("收盤低於投信成本");
     }
     if (ctx?.priceStatus === "belowSupport") flags.push("跌破近60日支撐");
-    if (ctx?.shortSignalToday) flags.push("今天出現投信賣方訊號");
-    const riskFlags = flags.filter((f) => f !== "出場規則已觸發");
+    if (ctx?.shortSignalToday) flags.push(INSTITUTIONAL_SELL_FLAG);
+    const riskFlags = flags.filter((f) => f !== "出場規則已觸發" && f !== INSTITUTIONAL_SELL_FLAG);
     if (riskFlags.length > 0) actions.push("watch_risk");
     if (weightPct !== null && weightPct > SINGLE_POSITION_MAX_PCT) {
       actions.push("reduce_weight");

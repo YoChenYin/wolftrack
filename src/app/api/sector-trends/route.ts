@@ -3,9 +3,9 @@ import type { Market } from "@/generated/prisma/enums";
 import {
   tacticalStatusesForMarket,
   fetchSectorTrendsForMode,
-  fetchSectorTrendsGrouped,
   type TacticalStatus,
 } from "@/lib/trend/sectorTrendsQuery";
+import { getScreenerData } from "@/lib/trend/cachedScreener";
 
 const VALID_MARKETS: Market[] = ["US", "TW"];
 
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(result);
   }
 
-  const result = await fetchSectorTrendsGrouped({
+  const result = await getScreenerData({
     market,
     sectorCode,
     themeCode,

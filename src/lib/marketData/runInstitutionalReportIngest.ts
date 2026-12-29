@@ -5,6 +5,7 @@ import { backfillSingleTwStock } from "./backfillSingleTwStock";
 import { ESUNSEC_CATEGORIES, fetchCategoryArticles, fetchArticleFullText } from "./esunsecClient";
 import { parseInstitutionalReport, type InstitutionalReportMentionRaw } from "./parseInstitutionalReport";
 import { parseCutoffDate } from "@/lib/parseRecency";
+import { relinkReportMentions } from "./repairStoredReports";
 
 /**
  * 法人報告批次處理，跟runEarningsCallAnalysis.ts同一套「發現/解析拆分」設計：先把
@@ -151,6 +152,11 @@ async function parsePendingArticles(budget: number): Promise<{ processed: number
 }
 
 export async function runInstitutionalReportIngestBatch(): Promise<InstitutionalReportBatchResult> {
+  const relinked = await relinkReportMentions().catch((err) => {
+    console.error("[institutionalReport] relink failed:", err);
+    return 0;
+  });
+  if (relinked > 0) console.log(`[institutionalReport] relinked ${relinked} stock mentions`);
   const discoverResult = await discoverNewArticles();
   const parseResult = await parsePendingArticles(PROCESS_BUDGET_PER_INVOCATION);
 

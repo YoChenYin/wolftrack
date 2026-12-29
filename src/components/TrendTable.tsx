@@ -14,12 +14,15 @@ import {
 } from "lucide-react";
 import type { RevenueMomentumBadge, SectorTrendItem, TacticalStatus } from "@/lib/trend/sectorTrendsQuery";
 import type { BadgeStats } from "@/lib/trend/tw/backtestSummary";
+import { ROUND_TRIP_COST_PCT } from "@/lib/trend/tw/trackRecordMeta";
 import type { RegimeBacktestStats, RegimeSideStats } from "@/lib/trend/tw/marketRegime";
 import { trustCostDistancePct } from "@/lib/trend/screenerFilters";
 import { TACTICAL_STATUS_META } from "@/lib/trend/tacticalStatusMeta";
 import { getBollingerBadgeMeta } from "@/lib/trend/bollingerBadgeMeta";
 import { stripCompanySuffix } from "@/lib/formatCompanyName";
 import { InfoTooltip } from "./InfoTooltip";
+import { AttentionTags } from "./tw/AttentionTags";
+import { SignalEvidence } from "./tw/SignalEvidence";
 import { Card } from "./ui/Card";
 import { SectionHeader } from "./ui/SectionHeader";
 
@@ -335,7 +338,8 @@ const SELL_SIDE_CATEGORIES = new Set(["trustTurnSell", "combinedSell"]);
  * 分類（目前是頭肩底，只有243筆事件）不會有這個badge，繼續顯示原本的UnprovenBadge。 */
 function BacktestStatsBadge({ status, stats }: { status: TacticalStatus; stats: BadgeStats }) {
   const isSellSide = SELL_SIDE_CATEGORIES.has(status);
-  const confirms = isSellSide ? stats.excessReturnPct <= 0 : stats.excessReturnPct >= 0;
+  // 賣方：之後平均還在漲就不能當賣出依據；買方：要贏過大盤超過一趟交易成本才算
+  const confirms = isSellSide ? stats.avgReturnPct < 0 : stats.excessReturnPct > ROUND_TRIP_COST_PCT;
   /** 2026-09新增：badge主文字改成直接顯示「平均月報酬」本身（不是只顯示超額報酬）——
    * 使用者規劃部位/報酬目標時要看的是絕對數字，超額報酬只回答「有沒有比大盤好」，
    * 兩者都重要但絕對數字要放在最顯眼的位置，超額報酬/勝率的細節留在tooltip */
@@ -409,6 +413,7 @@ export function TrendTable({
           )}
         </div>
         {regimeStats && <RegimeStatsLine stats={regimeStats} bull={regimeBull} status={status} />}
+        {backtestStats && <SignalEvidence stats={backtestStats} sellSide={SELL_SIDE_CATEGORIES.has(status)} />}
       </div>
 
       {loading ? (
@@ -479,6 +484,7 @@ export function TrendTable({
                         <div className="text-xs text-zinc-400 dark:text-zinc-500">{item.ticker}</div>
                       </Link>
                       <RevenueMomentumTag m={item.revenueMomentum} />
+                      <AttentionTags attention={item.attention} />
                     </td>
                     <td className="max-w-[160px] px-3 py-2.5 text-xs text-zinc-500 dark:text-zinc-400">
                       <IndustryCell sector={item.sector} themes={item.themes} />
@@ -553,6 +559,7 @@ export function TrendTable({
                     <div className="text-xs text-zinc-400 dark:text-zinc-500">
                       {item.ticker} <RevenueMomentumTag m={item.revenueMomentum} />
                     </div>
+                    <AttentionTags attention={item.attention} />
                     <div className="mt-0.5 truncate text-[11px] text-zinc-400 dark:text-zinc-500">
                       {item.sector.nameZh ?? item.sector.name}
                       {item.themes.length > 0 && <> · {item.themes.map((t) => t.nameZh ?? t.code).join("、")}</>}

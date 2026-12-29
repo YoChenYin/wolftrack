@@ -1,7 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { fetchSectorTrendsGrouped } from "@/lib/trend/sectorTrendsQuery";
-import { getBacktestBadgeStats } from "@/lib/trend/tw/backtestSummary";
-import { getCurrentMarketRegime, getRegimeBacktestStats } from "@/lib/trend/tw/marketRegime";
+import { getScreenerBadgeStats, getScreenerData, getScreenerRegime, getScreenerRegimeStats } from "@/lib/trend/cachedScreener";
 import { SectorTrendsBoard } from "@/components/SectorTrendsBoard";
 import { TwSectionNav } from "@/components/tw/TwSectionNav";
 import {
@@ -46,17 +44,16 @@ export default async function HomeTw({ searchParams }: { searchParams: Promise<{
   // 2026-08-18：從/tw/chains的板塊熱圖點主題會導到 /tw?sector=X，這裡讀query param當初始篩選
   const { sector: sectorParam } = await searchParams;
 
-  const initialData = await fetchSectorTrendsGrouped({ market: "TW", sectorCode: sectorParam ?? "all", themeCode: "all" });
-
   // 2026-08-21新增：戰術訊號回測結果（見backtestSummary.ts），拿真實勝率/超額報酬取代原本
   // 靜態的「效果未驗證」badge——跟sector/theme篩選無關，只查一次當靜態prop往下傳，不用像
   // initialData那樣每次切換篩選都重新查
   // 2026-12-29：大盤環境＋各訊號分多空頭的回測（見marketRegime.ts），跟backtestStats一樣
   // 跟篩選無關，只查一次
-  const [badgeStats, regime, regimeStats] = await Promise.all([
-    getBacktestBadgeStats(),
-    getCurrentMarketRegime(),
-    getRegimeBacktestStats(),
+  const [initialData, badgeStats, regime, regimeStats] = await Promise.all([
+    getScreenerData({ market: "TW", sectorCode: sectorParam ?? "all", themeCode: "all" }),
+    getScreenerBadgeStats(),
+    getScreenerRegime(),
+    getScreenerRegimeStats(),
   ]);
   const backtestStats = Object.fromEntries(badgeStats);
 
@@ -85,11 +82,11 @@ export default async function HomeTw({ searchParams }: { searchParams: Promise<{
           </div>
           <div className="mt-2 h-px w-24 bg-gradient-to-r from-amber-700/50 to-transparent dark:from-amber-400/40" />
           <p className="mt-3 max-w-2xl text-sm text-zinc-500 dark:text-zinc-400">
-            每日掃描台股，依投信/外資籌碼流分類多空戰術狀態：
+            每日掃描台股，依投信/外資籌碼流分類：
             <span className="font-medium text-zinc-700 dark:text-zinc-300">投信轉買 / 投信外資合買 / 逢低布局</span>
             （多方）與
             <span className="font-medium text-zinc-700 dark:text-zinc-300">投信轉賣 / 投信外資合賣</span>
-            （空方）
+            （法人賣超，僅供參考）
           </p>
           <div className="mt-4">
             <TwSectionNav />

@@ -2,7 +2,7 @@ import { FlaskConical, LineChart, Scale, Table2, TriangleAlert } from "lucide-re
 import { Card, SubCard } from "@/components/ui/Card";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { InfoTooltip } from "@/components/InfoTooltip";
-import { TwSectionNav } from "@/components/tw/TwSectionNav";
+import { MacroSectionNav } from "@/components/macro/MacroSectionNav";
 import { EquityCurveChart } from "@/components/tw/rebalance/EquityCurveChart";
 import { StrategyExplorer } from "@/components/tw/rebalance/StrategyExplorer";
 import { twReturnColor } from "@/lib/tw/color";
@@ -61,7 +61,7 @@ function ResultTile({ tag, s, tone }: { tag: string; s: StrategyResult; tone: "r
   );
 }
 
-export default function TwRebalancePage() {
+export default function RebalancePage() {
   const baseline = byId("static-0-hold");
   const allLev = byId("static-100-hold");
   const bestCagr = byId(data.best.cagr);
@@ -95,10 +95,10 @@ export default function TwRebalancePage() {
                 color: "transparent",
               }}
             >
-              狼蹤台股版
+              資產配置
             </h1>
             <span className="font-[family:var(--font-tw-mono)] text-xs font-medium tracking-wide text-amber-800/60 dark:text-amber-400/70">
-              WOLFTRACK · TW
+              WOLFTRACK · ALLOCATION
             </span>
           </div>
           <div className="mt-2 h-px w-24 bg-gradient-to-r from-amber-700/50 to-transparent dark:from-amber-400/40" />
@@ -106,7 +106,7 @@ export default function TwRebalancePage() {
             只用 0050 跟 正2（00631L）兩檔，回測 {data.dataFrom.slice(0, 4)}～{data.dataTo.slice(0, 4)} 共 {data.years} 年：固定權重 × 各種再平衡方式、均線趨勢切換、跌深加碼，哪一種報酬最高、代價是什麼。
           </p>
           <div className="mt-4">
-            <TwSectionNav />
+            <MacroSectionNav />
           </div>
         </header>
 

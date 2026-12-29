@@ -6,6 +6,7 @@ import { queryLatestDecisionLabSnapshot } from "@/lib/decisionLab/querySnapshot"
 import { queryLatestSnapshot } from "@/lib/decisionOs/queryLatestSnapshot";
 import { computeIndexMaStatus, TW_MA_DEFINITIONS, US_MA_DEFINITIONS, type IndexMaStatus } from "@/lib/macro/indexMaStatus";
 import { computeKrLeverage } from "@/lib/macro/krLeverage";
+import { MacroSectionNav } from "@/components/macro/MacroSectionNav";
 import { IndexMaPanel } from "@/components/macro/IndexMaPanel";
 import { KrLeveragePanel } from "@/components/macro/KrLeveragePanel";
 
@@ -66,6 +67,9 @@ export default async function MacroPage() {
           <p className="mt-3 max-w-2xl text-sm text-zinc-500 dark:text-zinc-400">
             Decision Lab：每天10分鐘走完一次基金經理人的盤前分析流程。下方接台美股大盤的均線位置、韓股槓桿水位，以及台股歷年在每個月份的表現。
           </p>
+          <div className="mt-4">
+            <MacroSectionNav />
+          </div>
         </header>
 
         <div className="tw-reveal" style={{ animationDelay: "60ms" }}>

@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    // 2026-12-29：再平衡頁移到總經底下
+    return [{ source: "/tw/rebalance", destination: "/macro/rebalance", permanent: true }];
+  },
   async headers() {
     return [
       {

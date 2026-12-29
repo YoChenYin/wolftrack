@@ -39,7 +39,16 @@ export const COST_OPTIONS: { value: CostFilter; label: string }[] = [
   { value: "aboveBoth", label: "站上外資與投信成本" },
 ];
 
-export type SortKey = "coreScore" | "turnover" | "revenueYoy3" | "pePercentile" | "trustCostDistance" | "todayChange";
+export type AttentionFilter = "all" | "reported" | "reportedBullish" | "callPositive" | "callTurnedPositive";
+export const ATTENTION_OPTIONS: { value: AttentionFilter; label: string }[] = [
+  { value: "all", label: "不限" },
+  { value: "reported", label: "近30天法人報告有提" },
+  { value: "reportedBullish", label: "法人報告偏多" },
+  { value: "callPositive", label: "法說會正面" },
+  { value: "callTurnedPositive", label: "法說會轉為正面" },
+];
+
+export type SortKey = "coreScore" | "turnover" | "revenueYoy3" | "pePercentile" | "trustCostDistance" | "todayChange" | "reportCount";
 export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "coreScore", label: "綜合分數（高→低）" },
   { value: "turnover", label: "日均成交值（高→低）" },
@@ -47,6 +56,7 @@ export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "pePercentile", label: "族群內PE百分位（便宜→貴）" },
   { value: "trustCostDistance", label: "距投信成本（近→遠）" },
   { value: "todayChange", label: "今日漲跌（高→低）" },
+  { value: "reportCount", label: "法人報告提及（多→少）" },
 ];
 
 export interface ScreenerFilters {
@@ -54,6 +64,7 @@ export interface ScreenerFilters {
   revenue: RevenueFilter;
   valuation: ValuationFilter;
   cost: CostFilter;
+  attention: AttentionFilter;
   sort: SortKey;
 }
 
@@ -62,12 +73,13 @@ export const DEFAULT_SCREENER_FILTERS: ScreenerFilters = {
   revenue: "all",
   valuation: "all",
   cost: "all",
+  attention: "all",
   sort: "coreScore",
 };
 
 export function isDefaultFilters(f: ScreenerFilters): boolean {
   return (
-    f.minTurnoverMillions === 0 && f.revenue === "all" && f.valuation === "all" && f.cost === "all" && f.sort === "coreScore"
+    f.minTurnoverMillions === 0 && f.revenue === "all" && f.valuation === "all" && f.cost === "all" && f.attention === "all" && f.sort === "coreScore"
   );
 }
 
@@ -100,6 +112,12 @@ function passes(item: SectorTrendItem, f: ScreenerFilters): boolean {
       if (d === null || Math.abs(d) > band) return false;
     }
   }
+
+  const a = item.attention;
+  if (f.attention === "reported" && !a?.reports) return false;
+  if (f.attention === "reportedBullish" && !(a?.reports && a.reports.bullish > a.reports.bearish)) return false;
+  if (f.attention === "callPositive" && a?.earnings?.signal !== "positive") return false;
+  if (f.attention === "callTurnedPositive" && !a?.earnings?.turnedPositive) return false;
   return true;
 }
 
@@ -120,6 +138,8 @@ function sortValue(item: SectorTrendItem, key: SortKey): number | null {
     }
     case "todayChange":
       return item.todayChangePct;
+    case "reportCount":
+      return item.attention?.reports?.count ?? null;
   }
 }
 

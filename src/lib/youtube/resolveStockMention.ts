@@ -7,6 +7,24 @@ const TICKER_PATTERN = /^[0-9]{4,6}[A-Z]?$/;
 /** 找不到對應SectorMapping.sectorNameZh時的保底分類（已在seedTw.ts驗證存在，不用新建） */
 const FALLBACK_SECTOR_CODE = "TW20";
 
+/**
+ * 拆開「昇達科（3491）」「萊德光電-KY-(7717)」這種名稱＋代號寫在一起的提及。2026-12-29：玉山的文章
+ * 全部這樣寫，原本整串拿去比對名稱或代號都不會中，正式站的法人報告因此沒有任何一檔連到個股。
+ */
+export function splitNameAndTicker(raw: string): { name: string; ticker: string | null } {
+  const text = raw.trim();
+  if (TICKER_PATTERN.test(text)) return { name: text, ticker: text };
+  const m = text.match(/^(.*?)[-\s]*[(（]\s*([0-9]{4,6}[A-Z]?)(?:\.TWO?)?\s*[)）]$/) ?? null;
+  return m ? { name: m[1].trim(), ticker: m[2] } : { name: text, ticker: null };
+}
+
+/** 只比對已追蹤的台股，代號優先；找不到回傳null */
+export function matchTrackedTwStock(raw: string, stocks: { id: number; ticker: string; companyName: string }[]): number | null {
+  const { name, ticker } = splitNameAndTicker(raw);
+  if (ticker) return stocks.find((s) => s.ticker === ticker)?.id ?? null;
+  return stocks.find((s) => stripCompanySuffix(s.companyName) === name)?.id ?? null;
+}
+
 export interface ResolvedMention {
   stockId: number | null;
   isNewStock: boolean;
@@ -52,20 +70,16 @@ export async function resolveStockMention(
   }
 
   // market === "TW" || "unknown"：視同TW（絕大多數情況）
-  if (TICKER_PATTERN.test(raw)) {
-    const stock = await prisma.stock.findFirst({ where: { market: "TW", ticker: raw } });
-    if (stock) return { stockId: stock.id, isNewStock: false, resolutionNote: null };
-  }
-
   const existingTwStocks = await prisma.stock.findMany({
     where: { market: "TW" },
-    select: { id: true, companyName: true },
+    select: { id: true, ticker: true, companyName: true },
   });
-  const nameMatch = existingTwStocks.find((s) => stripCompanySuffix(s.companyName) === raw);
-  if (nameMatch) return { stockId: nameMatch.id, isNewStock: false, resolutionNote: null };
+  const trackedId = matchTrackedTwStock(raw, existingTwStocks);
+  if (trackedId !== null) return { stockId: trackedId, isNewStock: false, resolutionNote: null };
 
   const registry = await getFinMindRegistry();
-  const candidates = registry.filter((r) => r.ticker === raw || r.name === raw);
+  const { name, ticker } = splitNameAndTicker(raw);
+  const candidates = registry.filter((r) => (ticker ? r.ticker === ticker : r.name === name));
 
   if (candidates.length === 0) {
     return { stockId: null, isNewStock: false, resolutionNote: `FinMind註冊資料查無「${raw}」，需人工確認` };

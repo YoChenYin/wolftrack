@@ -58,6 +58,7 @@ export function buildSignalDays(bars: OhlcvBar[], institutional: InstitutionalDa
       hasBottomPattern: bottom !== null,
       bottomPatternDescription: bottom?.description ?? null,
       bottomPatternTargetPrice: bottom?.targetPrice ?? null,
+      bottomPatternBreakoutLevel: bottom?.breakoutLevel ?? null,
     });
   }
   return days;

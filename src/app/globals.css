@@ -56,3 +56,27 @@ body {
 .tw-reveal {
   animation: tw-reveal 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* 載入畫面（app/loading.tsx） */
+@keyframes tw-loading-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tw-loading-bar {
+  50% {
+    transform: scaleY(0.35);
+  }
+}
+.tw-loading {
+  animation: tw-loading-in 0.2s 0.15s both;
+}
+.tw-loading-bar {
+  transform-origin: bottom;
+  animation: tw-loading-bar 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tw-loading-bar {
+    animation: none;
+  }
+}

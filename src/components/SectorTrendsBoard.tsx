@@ -229,6 +229,10 @@ export function SectorTrendsBoard({
           )}
         </div>
 
+        {selectedSector !== "all" && (
+          <p className="text-xs text-zinc-400 dark:text-zinc-500">只影響這一頁的選股表；大盤環境與各分類的歷史統計仍是全市場。</p>
+        )}
+
         {data.asOfDate && (
           <p className="text-xs text-zinc-400 dark:text-zinc-500">資料日期（as of）：{data.asOfDate}</p>
         )}
@@ -265,7 +269,7 @@ export function SectorTrendsBoard({
             />
             <div className="flex gap-2">
               <FilterPill label="多方" active={twSide === "long"} onClick={() => handleSelectSide("long")} />
-              <FilterPill label="空方" active={twSide === "short"} onClick={() => handleSelectSide("short")} />
+              <FilterPill label="法人賣超（參考）" active={twSide === "short"} onClick={() => handleSelectSide("short")} />
             </div>
             <CategoryTabs
               statuses={twSide === "long" ? TW_LONG_STATUSES : TW_SHORT_STATUSES}
